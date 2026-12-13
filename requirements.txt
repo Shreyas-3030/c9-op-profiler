@@ -1,0 +1,8 @@
+# Backend: Cloud9 VALORANT Operator Tendency & Sniper Profiler
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+# Python 3.14+ ships compression.zstd in the stdlib; older interpreters need zstandard.
+zstandard>=0.22; python_version < "3.14"
+pytest>=8.0
+httpx>=0.27  # required by fastapi.testclient
