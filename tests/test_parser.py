@@ -9,6 +9,7 @@ import pytest
 from backend import parser as P
 
 BOUNDS = {"min": {"x": 0.0, "y": 0.0}, "max": {"x": 10000.0, "y": 10000.0}}
+SUMMIT_BOUNDS = {"min": {"x": 300.0, "y": -50.0}, "max": {"x": 12700.0, "y": 10250.0}}
 T0 = datetime(2025, 1, 1, tzinfo=timezone.utc)
 A, B = "100", "200"  # team ids
 
@@ -45,13 +46,20 @@ class Feed:
         self.t = T0
         self.envs: list[dict] = []
         self.game = None
+        self.map = "testmap"
+        self.bounds = BOUNDS
+        self.sequence_number = 0
 
     def at(self, seconds: float):
         self.t = self.t + timedelta(seconds=seconds)
         return self
 
     def emit(self, *events: dict):
-        self.envs.append({"occurredAt": self.t.isoformat().replace("+00:00", "Z"), "events": list(events)})
+        if any(event.get("type") == "grid-started-feed" for event in events):
+            self.sequence_number = 0
+        self.sequence_number += 1
+        self.envs.append({"occurredAt": self.t.isoformat().replace("+00:00", "Z"),
+                          "sequenceNumber": self.sequence_number, "events": list(events)})
 
     def full(self, players: dict, sides: dict, segments=None) -> dict:
         teams = []
@@ -61,7 +69,7 @@ class Feed:
                  "alive": p.get("alive", True), "position": p.get("pos", {"x": 1000, "y": 1000}),
                  "inventory": {"items": [{"id": w} for w in p.get("items", [])]}}
                 for pid, p in players.items() if p["team"] == tid]})
-        g = {"id": self.game, "map": {"name": "testmap", "bounds": BOUNDS}, "teams": teams,
+        g = {"id": self.game, "map": {"name": self.map, "bounds": self.bounds}, "teams": teams,
              "segments": segments or []}
         return {"games": [g]}
 
@@ -112,9 +120,10 @@ def run(f: Feed, valid=None) -> dict:
     return p.summary()
 
 
-def start_game(f: Feed, gid: str):
+def start_game(f: Feed, gid: str, map_name: str = "testmap", bounds: dict = BOUNDS):
     f.game = gid
-    f.emit(f.ev("series-started-game", {"games": [{"id": gid, "map": {"name": "testmap", "bounds": BOUNDS}}]},
+    f.map, f.bounds = map_name, bounds
+    f.emit(f.ev("series-started-game", {"games": [{"id": gid, "map": {"name": map_name, "bounds": bounds}}]},
                 target={"id": gid}))
 
 
@@ -200,3 +209,45 @@ def test_dead_holder_is_not_saved_and_new_session_resets():
     assert [g["game_id"] for g in s["games"]] == ["g1"]
     assert [r["loadouts"][0]["acquisition"] for r in s["games"][0]["rounds"]] == ["bought", "bought"]
     assert s["qc"]["sessions"] == 2
+
+
+def test_two_feed_sessions_restart_sequence_without_state_leakage():
+    f = Feed()
+    sides = {A: "defender", B: "attacker"}
+    players = base_players()
+    f.emit({"type": "grid-started-feed", "includesFullState": True})
+    start_game(f, "session-1-game")
+    make_round(f, 1, players, sides)
+    f.emit({"type": "grid-started-feed", "includesFullState": True})
+    start_game(f, "session-2-game")
+    make_round(f, 1, players, sides)
+
+    summary = run(f, valid={"session-1-game", "session-2-game"})
+    feed_starts = [env for env in f.envs if env["events"][0].get("type") == "grid-started-feed"]
+    assert [env["sequenceNumber"] for env in feed_starts] == [1, 1]
+    assert summary["qc"]["sessions"] == 2
+    assert [(game["game_id"], game["session"]) for game in summary["games"]] == [
+        ("session-1-game", 1), ("session-2-game", 2)]
+    assert [[r["round"] for r in game["rounds"]] for game in summary["games"]] == [[1], [1]]
+    assert [game["rounds"][0]["loadouts"][0]["acquisition"] for game in summary["games"]] == ["bought", "bought"]
+
+
+def test_summit_position_outlier_is_counted_and_soft_overshoot_is_clamped():
+    f = Feed()
+    f.emit({"type": "grid-started-feed", "includesFullState": True})
+    start_game(f, "summit-game", "summit", SUMMIT_BOUNDS)
+    players = base_players()
+    invalid = f.ev("player-used-ability", actor=player_role("1", A, "defender", {"x": -50910, "y": 5000}),
+                   target={"type": "ability", "id": "flash"})
+    overshoot = f.ev("player-used-ability", actor=player_role("1", A, "defender", {"x": 12800, "y": 5000}),
+                     target={"type": "ability", "id": "smoke"})
+    make_round(f, 1, players, {A: "defender", B: "attacker"}, live_events=[(5, invalid), (10, overshoot)])
+
+    summary = run(f)
+    events = summary["games"][0]["rounds"][0]["events"]
+    invalid_pos = next(e["pos"] for e in events if e.get("ability") == "flash")
+    clamped_pos = next(e["pos"] for e in events if e.get("ability") == "smoke")
+    qc = summary["qc"]["positions"]["summit"]
+    assert invalid_pos["status"] == "invalid" and "nx" not in invalid_pos
+    assert clamped_pos["status"] == "soft_oob" and clamped_pos["nx"] == 1.0 and clamped_pos["clamped"] is True
+    assert qc["invalid"] >= 1 and qc["soft_oob"] >= 1

@@ -5,6 +5,9 @@ Expected values come from docs/SCHEMA_NOTES.md (verified independently).
 
 from __future__ import annotations
 
+import asyncio
+
+import httpx
 import pytest
 
 from backend.meta_index import data_dir, load_index
@@ -27,8 +30,8 @@ def test_meta_index_cloud9(idx):
 
 
 def test_parser_2843069_matches_schema_notes(idx):
-    from backend.parser import load_or_parse
-    s = load_or_parse("2843069", idx.feed_path("2843069"), idx.valid_game_ids("2843069"))
+    from backend.parser import parse_feed
+    s = parse_feed(idx.feed_path("2843069"), "2843069", idx.valid_game_ids("2843069"))
     kills = {"operator": 0, "odin": 0}
     for g in s["games"]:
         for r in g["rounds"]:
@@ -41,24 +44,37 @@ def test_parser_2843069_matches_schema_notes(idx):
 
 
 def test_parser_drops_rolled_back_game(idx):
-    from backend.parser import load_or_parse
-    s = load_or_parse("2775953", idx.feed_path("2775953"), idx.valid_game_ids("2775953"))
+    from backend.parser import parse_feed
+    s = parse_feed(idx.feed_path("2775953"), "2775953", idx.valid_game_ids("2775953"))
     assert len(s["rolled_back_game_ids"]) == 1
     assert {g["game_id"] for g in s["games"]} == idx.valid_game_ids("2775953")
     assert s["rolled_back_game_ids"][0] not in {g["game_id"] for g in s["games"]}
 
 
-def test_api_endpoints():
-    from fastapi.testclient import TestClient
+def test_api_endpoints(idx, monkeypatch):
+    from backend import analytics
     from backend.main import app
-    c = TestClient(app)
-    assert c.get("/api/health").json()["status"] == "ok"
-    f = c.get("/api/filters").json()
-    assert f["cloud9"]["team_ids"] == ["79", "3429"]
-    r = c.get("/api/profile", params={"team_id": "79", "max_series": 2})
+
+    def stream_summaries(index, selected):
+        from backend.parser import parse_feed
+        return {sid: parse_feed(index.feed_path(sid), sid, index.valid_game_ids(sid)) for sid, _ in selected}
+
+    monkeypatch.setattr(analytics, "load_summaries", stream_summaries)
+
+    async def request_endpoints():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            health = await client.get("/api/health")
+            filters = await client.get("/api/filters")
+            response = await client.get("/api/profile", params={"team_id": "79", "max_series": 2})
+            invalid = await client.get("/api/profile", params={"weapon": "awp"})
+            return health, filters, response, invalid
+
+    health, filters, r, invalid = asyncio.run(request_endpoints())
+    assert health.json()["status"] == "ok"
+    assert filters.json()["cloud9"]["team_ids"] == ["79", "3429"]
     assert r.status_code == 200
     body = r.json()
     assert body["mode"] == "self_scout"
     assert body["sample"]["total_series"] == 2
     assert all(i["type"] == "Predictability Warning" for i in body["insights"])
-    assert c.get("/api/profile", params={"weapon": "awp"}).status_code == 422
+    assert invalid.status_code == 422

@@ -77,6 +77,12 @@ def _cell(v: float, grid: int) -> int:
     return min(grid - 1, max(0, int(v * grid)))
 
 
+def _spatial_sector(x: float, y: float) -> str:
+    horizontal = "West" if x < 1 / 3 else "East" if x >= 2 / 3 else None
+    vertical = "South" if y < 1 / 3 else "North" if y >= 2 / 3 else None
+    return f"{vertical}-{horizontal}" if vertical and horizontal else vertical or horizontal or "Center"
+
+
 # ==============================================================================
 # selection
 # ==============================================================================
@@ -421,10 +427,13 @@ def _hotspots(points: list[dict], denom_rounds: int, k: int = TOP_HOTSPOTS) -> l
         ids = {id(p) for p in members}
         remaining = [p for p in remaining if id(p) not in ids]
         win = Counter(p["window"] for p in members if p["window"])
+        cx, cy = mean(p["nx"] for p in members), mean(p["ny"] for p in members)
         out.append({
             "zone": zone_label(i, j),
             "center": {"nx": round(mean(p["nx"] for p in members), 4), "ny": round(mean(p["ny"] for p in members), 4),
                        "x": round(mean(p["x"] for p in members), 1), "y": round(mean(p["y"] for p in members), 1)},
+            "centroid": {"x": round(cx, 4), "y": round(cy, 4)},
+            "sector": _spatial_sector(cx, cy),
             "extent": {"nx0": max(0, i - 1) / ZONE_GRID, "nx1": min(ZONE_GRID, i + 2) / ZONE_GRID,
                        "ny0": max(0, j - 1) / ZONE_GRID, "ny1": min(ZONE_GRID, j + 2) / ZONE_GRID},
             "rounds": n_rounds, "points": n_pts,
@@ -444,7 +453,7 @@ def _maps(acc: _Acc) -> dict:
     holder = _holder_points(acc, window)
     out = {}
     op_rounds_by_map = Counter(t["map"] for t in acc.timeline)
-    for mp in sorted({p["map"] for p in holder} | set(op_rounds_by_map)):
+    for mp in sorted({p["map"] for p in holder} | set(op_rounds_by_map) | set(acc.bounds)):
         pts = [p for p in holder if p["map"] == mp]
         # hotspot denominator: rounds with a freeze-end holder OR a positioned holder point
         # (mid-round pickups), so a share can never exceed 100%
@@ -640,6 +649,9 @@ def build_profile(idx: MetaIndex, q: ProfileQuery) -> dict:
     aggr = _aggression(acc)
     maps = _maps(acc)
     insights = _insights(q, team, sample, econ, windows, aggr, maps)
+    selected_map = q.map_name.lower() if q.map_name else None
+    map_bounds = acc.bounds.get(selected_map) if selected_map else (
+        next(iter(acc.bounds.values())) if len(acc.bounds) == 1 else None)
 
     series_rows = []
     for sid, gids in selected:
@@ -656,6 +668,7 @@ def build_profile(idx: MetaIndex, q: ProfileQuery) -> dict:
         "time_windows": windows,
         "aggression": aggr,
         "maps": maps,
+        "map_bounds": map_bounds,
         "insights": insights,
         "series": series_rows,
         "qc": {**dict(acc.qc), "rolled_back_games": acc.rolled_back,

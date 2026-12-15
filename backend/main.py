@@ -63,10 +63,10 @@ def filters(team_id: str | None = Query(None, description="Restrict maps/patches
     }
 
 
-@app.get("/api/profile")
+@app.get("/api/profile", description="""Operator/Odin profile with map heatmaps and hotspots. Hotspots retain their legacy grid zone and add a normalized centroid and compass sector; map_bounds contains the selected map's min/max coordinates when available.""")
 def profile(
     team_id: str | None = Query(None, description="GRID team id (default: Cloud9 '79', or the player's latest team)"),
-    map_name: str | None = Query(None),
+    map_name: str | None = Query(None, description="Filter to a map; its bounds are returned as map_bounds when available"),
     player_id: str | None = Query(None),
     agent: str | None = Query(None),
     side: Literal["all", "attack", "defense"] = Query("all"),
