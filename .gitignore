@@ -24,3 +24,9 @@ stl-hackathon-2026-grid-starter/
 *.sqlite
 *.duckdb
 .data_cache/
+
+# Frontend (explicit; also covered by node_modules/ and dist/ above)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
