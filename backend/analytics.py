@@ -490,9 +490,8 @@ def _maps(acc: _Acc) -> dict:
     op_rounds_by_map = Counter(t["map"] for t in acc.timeline)
     for mp in sorted({p["map"] for p in holder} | set(op_rounds_by_map) | set(acc.bounds)):
         pts = [p for p in holder if p["map"] == mp]
-        # hotspot denominator: rounds with a freeze-end holder OR a positioned holder point
-        # (mid-round pickups), so a share can never exceed 100%
-        denom_keys = {ld["round_key"] for ld in acc.loadouts if ld["map"] == mp} | {p["round_key"] for p in pts}
+        op_round_keys = {ld["round_key"] for ld in acc.loadouts if ld["map"] == mp}
+        hotspot_pts = [p for p in pts if p["round_key"] in op_round_keys]
         victims = []
         deaths = []
         for e in acc.events:
@@ -515,7 +514,7 @@ def _maps(acc: _Acc) -> dict:
             "holder_points": strip(pts),
             "victim_points": strip(victims),
             "holder_death_points": strip(deaths),
-            "hotspots": _hotspots(pts, len(denom_keys), map_name=mp),
+            "hotspots": _hotspots(hotspot_pts, op_rounds_by_map[mp], map_name=mp),
         }
     return out
 
@@ -557,16 +556,17 @@ def _insights(q: ProfileQuery, team: str, sample: dict, econ: dict, windows: dic
                 best = (mp, h)
     if best and best[1]["rounds"] >= 2 and best[1]["round_share"]["pct"] >= HOTSPOT_MIN_SHARE:
         mp, h = best
+        map_title = mp.title()
         win = h["dominant_window"] or "all windows"
         side = SIDE_TEXT.get(max(h["sides"], key=h["sides"].get), "?") if h["sides"] else "?"
         who = max(h["players"], key=h["players"].get) if h["players"] else "the holder"
         spot = h["callout"]["name"] if h.get("callout") else f"zone {h['zone']}"
-        add("top_hotspot", f"{mp.title()} Operator spot: {spot}",
-            f"{_poss(team)} Operator/Odin holder appears at {spot} on {mp} ({side}) in "
+        add("top_hotspot", f"{map_title} Operator spot: {spot}",
+            f"{_poss(team)} Operator/Odin holder appears at {spot} on {map_title} ({side}) in "
             f"{h['round_share']['text']} ({h['round_share']['pct']}%), mostly {who}, peak window {win}.",
-            f"Pre-plan for {spot}: smoke or flash it before crossing in the {win} window, or clear it with "
+            f"Pre-plan for {spot} on {map_title}: smoke or flash it before crossing in the {win} window, or clear it with "
             f"recon. Avoid dry-peeking that angle; trade it with two players.",
-            f"Your Operator returns to {spot} on {mp} in {h['round_share']['pct']}% of rounds. "
+            f"Your Operator returns to {spot} on {map_title} in {h['round_share']['pct']}% of rounds. "
             f"Rotate between at least two setups so opponents cannot pre-aim it in {win}.",
             [h["round_share"], {"text": f"{h['points']} logged positions", "n": h["points"], "d": h["points"],
                                 "pct": 100.0}], h["round_share"]["d"], 1)

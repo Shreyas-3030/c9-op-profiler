@@ -68,6 +68,73 @@ def test_hotspots_keep_grid_ids_and_add_normalized_centroid_and_sector(nx, ny, z
     assert hotspot["sector"] == sector
 
 
+def _hotspot_point(round_key: tuple, kind: str = "setup") -> dict:
+    return {
+        "nx": 0.5, "ny": 0.5, "x": 5000, "y": 5000, "round_key": round_key,
+        "map": "summit", "window": "0-20s", "kind": kind, "player_name": "Synthetic Player",
+        "agent": "jett", "side": "defender", "classification": "Passive",
+    }
+
+
+def test_map_hotspots_use_freeze_end_operator_rounds_as_denominator(monkeypatch):
+    acc = analytics._Acc(_index("79"), ProfileQuery(team_id="79"))
+    op_round = ("series", "game", 1)
+    pickup_round = ("series", "game", 2)
+    points = [_hotspot_point(op_round), _hotspot_point(pickup_round, kind="ability")]
+    acc.timeline = [{"map": "summit"}]
+    acc.loadouts = [{"map": "summit", "round_key": op_round}]
+    monkeypatch.setattr(analytics, "_holder_points", lambda _acc, _window: points)
+
+    map_data = analytics._maps(acc)["summit"]
+
+    assert map_data["op_rounds"] == 1
+    assert len(map_data["holder_points"]) == 2
+    assert sum(map(sum, map_data["heatmap"]["cells"])) == 2
+    hotspot = map_data["hotspots"][0]
+    assert hotspot["round_share"]["d"] == map_data["op_rounds"]
+    assert hotspot["rounds"] == hotspot["points"] == 1
+    assert hotspot["round_share"]["pct"] <= 100
+
+
+def test_map_with_only_pickup_points_has_no_hotspots(monkeypatch):
+    acc = analytics._Acc(_index("79"), ProfileQuery(team_id="79"))
+    pickup_point = _hotspot_point(("series", "game", 2), kind="ability")
+    monkeypatch.setattr(analytics, "_holder_points", lambda _acc, _window: [pickup_point])
+
+    map_data = analytics._maps(acc)["summit"]
+
+    assert map_data["op_rounds"] == 0
+    assert len(map_data["holder_points"]) == 1
+    assert map_data["hotspots"] == []
+
+
+@pytest.mark.parametrize("self_scout", [False, True])
+def test_hotspot_insight_title_cases_map_name_in_finding_and_recommendation(self_scout):
+    share = analytics.frac(2, 2, "Operator/Odin rounds on this map")
+    hotspot = {
+        "rounds": 2, "round_share": share, "dominant_window": "0-20s", "sides": {"defender": 2},
+        "players": {"Synthetic Player": 2}, "callout": {"name": "A Main"}, "points": 2, "zone": "E5",
+    }
+    sample = {"op_rounds": 2, "total_rounds": 2, "op_round_rate": analytics.frac(2, 2)}
+    econ = {
+        "carriers_by_player": [], "saved_vs_bought": {"saved_or_carried": analytics.frac(0, 0)},
+        "possession_shifts": {"of": 0, "count": 0},
+        "round_win_rate_with_op": analytics.frac(0, 0), "round_win_rate_without_op": analytics.frac(0, 0),
+    }
+    windows = {window: {"engagement_share": analytics.frac(0, 0)} for window in analytics.P.WINDOWS}
+    aggr = {"aggressive": analytics.frac(0, 0), "passive": analytics.frac(0, 0)}
+
+    insight = analytics._insights(
+        ProfileQuery(team_id="999", self_scout=self_scout), "Synthetic Team", sample, econ, windows, aggr,
+        {"corrode": {"hotspots": [hotspot]}},
+    )[0]
+
+    assert "on Corrode" in insight["finding"]
+    assert "on Corrode" in insight["recommendation"]
+    assert "on corrode" not in insight["finding"]
+    assert "on corrode" not in insight["recommendation"]
+
+
 def test_invalid_positions_are_excluded_and_soft_overshoots_remain_clamped():
     record = {"map": "summit", "round": 1, "round_key": ("s", "g", 1), "series_id": "s", "game_id": "g"}
     invalid = {**record, "pos": {"status": "invalid"}}

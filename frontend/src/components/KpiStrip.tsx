@@ -30,6 +30,7 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
   const topAgent = top ? topEntry(top.agents)?.[0] : null;
   const ag = p.aggression.aggressive;
   const pa = p.aggression.passive;
+  const agPct = ag.d ? Math.round((100 * ag.n) / ag.d) : 0;
   const self = p.mode === "self_scout";
   const scope =
     [
@@ -106,9 +107,9 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
       >
         {ag.d ? (
           <span className="num text-[15px] text-fg">
-            <span className={ag.pct >= 50 ? "text-threat" : ""}>Agg {ag.pct.toFixed(0)}%</span>
+            <span className={agPct >= 50 ? "text-threat" : ""}>Agg {agPct}%</span>
             <span className="mx-1.5 text-fg-4">/</span>
-            Pass {pa.pct.toFixed(0)}%
+            Pass {100 - agPct}%
           </span>
         ) : (
           <span className="text-fg-3">—</span>
