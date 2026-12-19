@@ -248,10 +248,15 @@ export interface Economy {
 
 /** analytics._point() with round_key stripped */
 export interface MapPoint {
+  /** 0..1 inside GRID map.bounds (clamped for soft outliers) */
   nx: number;
   ny: number;
+  /** raw game-world centimetres */
   x: number;
   y: number;
+  /** official minimap image space (u right, v down); null when the map has no registered minimap */
+  u: number | null;
+  v: number | null;
   kind: PointKind;
   map: string;
   window: TimeWindow | null;
@@ -299,14 +304,32 @@ export interface MapBounds {
   max: { x: number; y: number };
 }
 
+/** minimap.nearest_callout() */
+export interface HotspotCallout {
+  name: string;
+  region: string;
+  super_region: string;
+  distance_m: number;
+}
+
 /** analytics._hotspots()[] */
 export interface Hotspot {
-  /** Legacy 10x10 grid label, column letter = x cell, row number = y cell (1-based) */
+  /** 10x10 lattice id of the winning 3x3 neighbourhood centre (legacy id) */
   zone: string;
+  /** lattice cell under the centroid, in the hotspot's frame */
+  cell: string;
+  /** "minimap": lattice over the official minimap (col = u, row 1 = top); "bounds": over GRID map.bounds (col = x, row 1 = South) */
+  frame: "minimap" | "bounds";
+  /** raw world centroid (cm) */
+  world: { x: number; y: number };
+  /** centroid in minimap image space */
+  minimap: { u: number; v: number } | null;
+  callout: HotspotCallout | null;
   center: { nx: number; ny: number; x: number; y: number };
   /** normalised centroid (0..1) */
   centroid: { x: number; y: number };
   sector: CompassSector;
+  /** 3x3 lattice neighbourhood in the hotspot's own frame (nx/ny for "bounds", u/v for "minimap") */
   extent: { nx0: number; nx1: number; ny0: number; ny1: number };
   rounds: number;
   points: number;

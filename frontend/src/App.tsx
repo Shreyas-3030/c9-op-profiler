@@ -1,198 +1,171 @@
-import { useEffect, useState } from "react";
-import { EconomyPanel } from "./components/EconomyPanel";
-import { FilterBar } from "./components/FilterBar";
-import { InsightCards } from "./components/InsightCards";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { LowerDeck } from "./components/EconomyPanel";
+import { TopBar } from "./components/FilterBar";
+import { HotspotTable } from "./components/HotspotTable";
+import { TacticalBrief } from "./components/InsightCards";
 import { KpiStrip } from "./components/KpiStrip";
 import { TacticalMap } from "./components/TacticalMap";
 import { TimeWindowPanel } from "./components/TimeWindowPanel";
-import { Badge, EmptyState, Spinner } from "./components/ui";
+import { EmptyState, Spinner } from "./components/ui";
 import { useDashboard, type Dashboard } from "./hooks/useDashboard";
-import { API_BASE_URL } from "./lib/api";
 import { title } from "./lib/format";
+import type { ProfileResponse } from "./types/api";
 
-function Header({ d }: { d: Dashboard }) {
-  const h = d.health;
+function Notice({ tone, children, onRetry }: { tone: "threat" | "neutral"; children: ReactNode; onRetry?: () => void }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-3 lg:px-5">
-      <div className="flex items-center gap-3">
-        <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden>
-          <rect width="32" height="32" rx="7" fill="#0b1220" stroke="rgb(0 174 239 / 0.4)" />
-          <circle cx="16" cy="16" r="9" fill="none" stroke="#00AEEF" strokeWidth="2" />
-          <path d="M16 4v6M16 22v6M4 16h6M22 16h6" stroke="#00AEEF" strokeWidth="2" />
-          <circle cx="16" cy="16" r="2" fill="#FF4655" />
-        </svg>
-        <div>
-          <h1 className="text-[15px] font-semibold tracking-wide text-slate-50">
-            <span className="text-c9">C9</span> Operator Profiler
-          </h1>
-          <p className="text-[11px] tracking-wider text-slate-500 uppercase">
-            VALORANT sniper tendencies · VCT Americas / Game Changers prep
-          </p>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        {h ? (
-          <>
-            <Badge tone={h.status === "ok" ? "ok" : "threat"}>{h.status === "ok" ? "● API online" : "● Data missing"}</Badge>
-            {h.valid_series !== undefined && (
-              <Badge>
-                <span className="num">{h.valid_series}</span> valid series
-              </Badge>
-            )}
-            <Badge title="Parsed series summaries in the local cache. Uncached series stream from the zstd feeds on demand.">
-              <span className="num">{h.cached_series}</span> cached
-            </Badge>
-            <Badge>parser v{h.parser_version}</Badge>
-          </>
-        ) : (
-          <Badge tone="warn">● Connecting to {API_BASE_URL}</Badge>
-        )}
-      </div>
-    </header>
+    <div className="surface relative flex items-center justify-between gap-3 overflow-hidden px-3.5 py-2 text-[12px]">
+      <span className={`absolute inset-y-0 left-0 w-[2px] ${tone === "threat" ? "bg-threat" : "bg-c9"}`} aria-hidden />
+      <span className="text-fg-2">{children}</span>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="btn-ghost">
+          Retry
+        </button>
+      )}
+    </div>
   );
 }
 
-function LoadingBar({ since }: { since: number | null }) {
+function LoadingNote({ since }: { since: number | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(t);
   }, []);
   const secs = since ? Math.max(0, (now - since) / 1000) : 0;
+  if (secs < 2) return null;
   return (
-    <div className="panel relative flex items-center gap-3 overflow-hidden px-4 py-2.5 text-xs" role="status" aria-live="polite">
-      <Spinner />
-      <span className="text-slate-300">
-        {secs < 2 ? "Building profile…" : "Streaming uncached series from GRID feeds. First load of a series can take a while."}
+    <Notice tone="neutral">
+      <span className="inline-flex items-center gap-2">
+        <Spinner />
+        Streaming uncached series from GRID feeds. First load of a series can take a while.
+        <span className="num text-fg-3">{secs.toFixed(1)}s</span>
       </span>
-      <span className="num ml-auto text-slate-500">{secs.toFixed(1)}s</span>
-      <div className="absolute inset-x-0 bottom-0 h-[2px] overflow-hidden">
-        <div className="animate-scan h-full w-1/4 bg-gradient-to-r from-transparent via-c9 to-transparent" />
-      </div>
-    </div>
+    </Notice>
   );
+}
+
+/** Map tab + focused hotspot, shared by the hero map and the coach rail. */
+function useMapFocus(p: ProfileResponse | null, filterMap: string, timeWindow: string) {
+  const maps = p?.maps;
+  const mapNames = useMemo(
+    () => (maps ? Object.keys(maps).sort((a, b) => maps[b].op_rounds - maps[a].op_rounds || a.localeCompare(b)) : []),
+    [maps],
+  );
+  const [tab, setTab] = useState("");
+  const current = filterMap && maps?.[filterMap] ? filterMap : mapNames.includes(tab) ? tab : (mapNames[0] ?? "");
+  const [focus, setFocus] = useState<number | null>(0);
+  useEffect(() => setFocus(0), [current, timeWindow, p]);
+  return { mapNames, current, setTab, focus, setFocus };
 }
 
 export default function App() {
   const d = useDashboard();
   const p = d.profile;
-  const zeroOp = p !== null && p.sample.op_rounds === 0;
+  const mf = useMapFocus(p, d.filters.mapName, d.filters.timeWindow);
 
   return (
-    <div className="mx-auto min-h-screen max-w-[1680px] pb-10">
-      <Header d={d} />
-      <FilterBar d={d} />
+    <div className="min-h-screen">
+      <TopBar d={d} />
 
-      <main className="flex flex-col gap-4 px-4 pt-4 lg:px-5">
+      <main className="mx-auto flex max-w-[1760px] flex-col gap-3 px-4 pt-3 pb-8 lg:px-5">
         {d.bootError && (
-          <div className="panel flex flex-wrap items-center justify-between gap-3 border-threat/40 px-4 py-3 text-sm">
-            <span className="text-threat-soft">{d.bootError}</span>
-            <button type="button" onClick={d.retry} className="rounded border border-threat/50 px-3 py-1 text-xs text-threat hover:bg-threat/10">
-              Retry
-            </button>
-          </div>
+          <Notice tone="threat" onRetry={d.retry}>
+            {d.bootError}
+          </Notice>
         )}
-        {d.loading && <LoadingBar since={d.loadingSince} />}
+        {d.loading && <LoadingNote since={d.loadingSince} />}
         {d.error && !d.loading && (
-          <div className="panel flex items-center justify-between gap-3 border-threat/40 px-4 py-3 text-sm">
-            <span className="text-threat-soft">Profile request failed: {d.error}</span>
-            <button type="button" onClick={d.retry} className="rounded border border-threat/50 px-3 py-1 text-xs text-threat hover:bg-threat/10">
-              Retry
-            </button>
-          </div>
+          <Notice tone="threat" onRetry={d.retry}>
+            Profile request failed: {d.error}
+          </Notice>
         )}
 
         {!p && !d.error && !d.bootError && (
-          <div className="panel">
-            <EmptyState icon="◎" title="Loading scouting profile…">
-              Pulling Operator/Odin tendencies for the selected team.
-            </EmptyState>
+          <div className="surface">
+            <EmptyState title="Loading scouting profile…">Pulling Operator/Odin tendencies for the selected team.</EmptyState>
           </div>
         )}
 
-        {p && (
-          <div className={`flex flex-col gap-4 transition-opacity ${d.loading ? "opacity-60" : ""}`}>
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="text-xl font-semibold text-slate-50">{p.team.name}</h2>
-              <span className="num text-xs text-slate-500">team #{p.team.team_id}</span>
-              <span className="text-xs text-slate-400">
-                {[
-                  p.query.map_name && title(p.query.map_name),
-                  p.query.side !== "all" && title(p.query.side),
-                  p.query.weapon !== "both" && title(p.query.weapon),
-                  p.query.patch && `patch ${p.query.patch}`,
-                  p.query.time_window !== "all" && p.query.time_window,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "All maps · both sides · Operator + Odin"}
-              </span>
-            </div>
-
-            <KpiStrip p={p} />
-
-            {zeroOp && (
-              <div className="panel border-warn/30">
-                <EmptyState icon="∅" title="No Operator/Odin rounds for this filter combo">
-                  {p.team.name} held no {p.query.weapon === "both" ? "Operator or Odin" : title(p.query.weapon)} at
-                  freeze-time end in the <span className="num">{p.sample.total_rounds}</span> rounds matched (
-                  <span className="num">{p.sample.total_series}</span> series). Try widening Side or Weapon, clearing
-                  the Player/Agent filter, or raising Max series.
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={d.reset}
-                      className="rounded border border-c9/50 px-3 py-1 text-xs text-c9 hover:bg-c9/10"
-                    >
-                      Reset filters
-                    </button>
-                  </div>
-                </EmptyState>
-              </div>
-            )}
-
-            <InsightCards insights={p.insights} mode={p.mode} team={p.team.name} />
-
-            <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-              <TacticalMap maps={p.maps} filterMap={d.filters.mapName} timeWindow={d.filters.timeWindow} qc={p.qc} />
-              <TimeWindowPanel
-                windows={p.time_windows}
-                active={d.filters.timeWindow}
-                onSelect={(w) => d.update("timeWindow", w)}
-              />
-            </div>
-
-            <EconomyPanel e={p.economy} />
-
-            <SeriesFooter d={d} />
-          </div>
-        )}
+        {p && <Workspace d={d} p={p} mf={mf} />}
       </main>
     </div>
   );
 }
 
-function SeriesFooter({ d }: { d: Dashboard }) {
-  const p = d.profile!;
+function Workspace({ d, p, mf }: { d: Dashboard; p: ProfileResponse; mf: ReturnType<typeof useMapFocus> }) {
+  const zeroOp = p.sample.op_rounds === 0;
+  return (
+    <div className={`flex flex-col gap-3 transition-opacity duration-200 ${d.loading ? "opacity-60" : ""}`}>
+      <KpiStrip p={p} />
+
+      {zeroOp && (
+        <Notice tone="neutral" onRetry={d.reset}>
+          {p.team.name} held no {p.query.weapon === "both" ? "Operator or Odin" : title(p.query.weapon)} at freeze-time end in{" "}
+          <span className="num">{p.sample.total_rounds}</span> rounds (<span className="num">{p.sample.total_series}</span> series). Widen
+          Side or Weapon, clear Player/Agent, or raise Max series.
+        </Notice>
+      )}
+
+      {/* Above the fold: hero map (7) + coach rail (5) */}
+      <div className="grid gap-3 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-7">
+          <TacticalMap
+            maps={p.maps}
+            mapNames={mf.mapNames}
+            current={mf.current}
+            onTab={mf.setTab}
+            locked={!!d.filters.mapName}
+            focus={mf.focus}
+            onFocus={mf.setFocus}
+            timeWindow={d.filters.timeWindow}
+            qc={p.qc}
+            mode={p.mode}
+          />
+        </div>
+        <div className="relative min-w-0 lg:col-span-5">
+          <div className="flex flex-col gap-3 lg:absolute lg:inset-0">
+            <TimeWindowPanel windows={p.time_windows} active={d.filters.timeWindow} onSelect={(w) => d.update("timeWindow", w)} />
+            <HotspotTable map={mf.current} m={p.maps[mf.current]} focus={mf.focus} onFocus={mf.setFocus} mode={p.mode} />
+            <TacticalBrief
+              insights={p.insights}
+              mode={p.mode}
+              confidence={p.sample.confidence}
+              opRounds={p.sample.op_rounds}
+              className="min-h-[220px] flex-1"
+            />
+          </div>
+        </div>
+      </div>
+
+      <LowerDeck e={p.economy} />
+
+      <SeriesFooter p={p} />
+    </div>
+  );
+}
+
+function SeriesFooter({ p }: { p: ProfileResponse }) {
   if (p.series.length === 0) return null;
   return (
-    <details className="panel group px-4 py-3 text-xs">
-      <summary className="panel-title cursor-pointer list-none text-[10px]">
-        <span className="mr-1 inline-block transition group-open:rotate-90">▸</span>
-        Evidence · {p.series.length} series in sample
+    <details className="surface group">
+      <summary className="flex h-9 cursor-pointer list-none items-center gap-2 px-3.5 select-none">
+        <svg width="8" height="8" viewBox="0 0 8 8" className="text-fg-3 transition-transform group-open:rotate-90" aria-hidden>
+          <path d="M2 0l4 4-4 4z" fill="currentColor" />
+        </svg>
+        <span className="label text-fg-2">Sample evidence</span>
+        <span className="num text-[11px] text-fg-3">{p.series.length} series</span>
       </summary>
-      <ul className="mt-3 grid gap-1.5 md:grid-cols-2">
+      <ul className="hair-t grid gap-x-6 px-3.5 py-2.5 text-[12px] md:grid-cols-2">
         {p.series.map((s) => (
-          <li key={s.series_id} className="flex flex-wrap items-baseline gap-x-2 text-slate-400">
-            <span className="num text-slate-500">{s.scheduled_start.slice(0, 10)}</span>
-            <span className="text-slate-200">{s.teams}</span>
-            <span className="text-slate-500">
+          <li key={s.series_id} className="flex min-w-0 items-baseline gap-3 py-1">
+            <span className="num shrink-0 text-[11px] text-fg-4">{s.scheduled_start.slice(0, 10)}</span>
+            <span className="shrink-0 text-fg">{s.teams}</span>
+            <span className="truncate text-fg-3">
               {s.event}
               {s.stage ? ` · ${s.stage}` : ""}
             </span>
-            <span className="num text-slate-500">
-              {s.games
-                .map((g) => `${title(g.map)}${g.score ? ` ${g.score.team}-${g.score.opponent}` : ""}`)
-                .join(", ")}
+            <span className="num ml-auto shrink-0 text-[11px] text-fg-3">
+              {s.games.map((g) => `${title(g.map)}${g.score ? ` ${g.score.team}–${g.score.opponent}` : ""}`).join(", ")}
             </span>
           </li>
         ))}

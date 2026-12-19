@@ -111,3 +111,60 @@ def test_cloud9_and_explicit_self_scout_use_predictability_warnings(monkeypatch,
     assert profile["mode"] == "self_scout"
     assert profile["insights"]
     assert all(insight["type"] == "Predictability Warning" for insight in profile["insights"])
+
+
+def _registry_callout(map_name: str, name: str) -> dict:
+    from backend import minimap
+    return next(c for c in minimap.meta(map_name)["callouts"] if c["name"] == name)
+
+
+def test_minimap_transform_orientation_matches_official_artwork():
+    """Riot's transform swaps axes (u from world y, v from world x). On the official
+    Haven/Lotus minimaps defender spawn is left/top of attacker spawn and sites
+    are on the image, so a mirrored or rotated transform would fail here."""
+    from backend import minimap
+    haven = minimap.meta("haven")
+    du, _ = minimap.to_uv(haven, **{k: _registry_callout("haven", "Defender Spawn")[k] for k in ("x", "y")})
+    au, _ = minimap.to_uv(haven, **{k: _registry_callout("haven", "Attacker Spawn")[k] for k in ("x", "y")})
+    assert du < 0.3 < 0.7 < au
+    lotus = minimap.meta("lotus")
+    _, dv = minimap.to_uv(lotus, **{k: _registry_callout("lotus", "Defender Spawn")[k] for k in ("x", "y")})
+    _, av = minimap.to_uv(lotus, **{k: _registry_callout("lotus", "Attacker Spawn")[k] for k in ("x", "y")})
+    assert dv < 0.3 < 0.7 < av
+
+
+def test_registered_map_hotspots_use_minimap_frame_and_nearest_callout():
+    from backend import minimap
+    c = _registry_callout("haven", "A Long")
+    point = {
+        "nx": 0.5, "ny": 0.5, "x": c["x"] + 120, "y": c["y"] - 80, "round_key": ("s", "g", 1),
+        "window": "20-40s", "kind": "kill", "player_name": "P", "agent": "jett", "side": "defender",
+        "classification": None, "map": "haven",
+    }
+    h = analytics._hotspots([point], denom_rounds=1, map_name="haven")[0]
+    u, v = minimap.to_uv(minimap.meta("haven"), point["x"], point["y"])
+    assert h["frame"] == "minimap"
+    assert h["world"] == {"x": point["x"], "y": point["y"]}
+    assert h["minimap"] == {"u": round(u, 4), "v": round(v, 4)}
+    assert h["callout"]["name"] == "A Long" and h["callout"]["distance_m"] < 2
+    assert h["cell"] == analytics.zone_label(int(u * 10), int(v * 10))
+    zi, zj = ord(h["zone"][0]) - ord("A"), int(h["zone"][1:]) - 1
+    assert abs(zi - int(u * 10)) <= 1 and abs(zj - int(v * 10)) <= 1   # cell lies in the zone's 3x3
+    # legacy normalised fields are untouched
+    assert h["centroid"] == {"x": 0.5, "y": 0.5} and h["sector"] == "Center"
+
+
+def test_unregistered_map_falls_back_to_bounds_frame():
+    point = {"nx": 0.15, "ny": 0.15, "x": 1, "y": 1, "round_key": ("s", "g", 1), "window": None,
+             "kind": "setup", "player_name": "P", "agent": None, "side": "attacker", "classification": None}
+    h = analytics._hotspots([point], denom_rounds=1, map_name="not-a-map")[0]
+    assert h["frame"] == "bounds" and h["zone"] == "A1" and h["cell"] == "B2" and h["minimap"] is None and h["callout"] is None
+
+
+def test_points_expose_raw_world_and_minimap_coordinates():
+    rec = {"map": "lotus", "round": 3, "round_key": ("s", "g", 3), "series_id": "s", "game_id": "g",
+           "pos": {"status": "ok", "nx": 0.48, "ny": 0.17, "x": 5443.6, "y": -3401.3}}
+    p = analytics._point(rec, "pos", "setup")
+    assert (p["x"], p["y"]) == (5443.6, -3401.3) and (p["nx"], p["ny"]) == (0.48, 0.17)
+    assert 0 <= p["u"] <= 1 and 0 <= p["v"] <= 1
+    assert analytics._point({**rec, "map": "nowhere"}, "pos", "setup")["u"] is None

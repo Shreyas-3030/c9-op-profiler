@@ -52,45 +52,52 @@ export function TeamCombobox({
 
   return (
     <div ref={rootRef} className="relative">
-      <input
-        ref={inputRef}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        className="control pr-8"
-        placeholder={selected ? `${selected.name}` : "Search teams…"}
-        value={open ? query : selected ? selected.name : ""}
-        onFocus={() => setOpen(true)}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
+      <label className="tool w-60 pr-2 focus-within:border-c9/60">
+        <span className="k">Team</span>
+        <input
+          ref={inputRef}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-label="Team"
+          className="h-full min-w-0 flex-1 bg-transparent text-[12px] font-medium text-fg outline-none placeholder:text-fg-3"
+          placeholder={selected ? selected.name : "Search teams…"}
+          value={open ? query : selected ? selected.name : ""}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
             setOpen(true);
-            setActive((a) => Math.min(matches.length - 1, a + 1));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setActive((a) => Math.max(0, a - 1));
-          } else if (e.key === "Enter" && open && matches[active]) {
-            e.preventDefault();
-            choose(matches[active]);
-          } else if (e.key === "Escape") {
-            setOpen(false);
-            setQuery("");
-          }
-        }}
-      />
-      <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-slate-500">▾</span>
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setOpen(true);
+              setActive((a) => Math.min(matches.length - 1, a + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => Math.max(0, a - 1));
+            } else if (e.key === "Enter" && open && matches[active]) {
+              e.preventDefault();
+              choose(matches[active]);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+              setQuery("");
+            }
+          }}
+        />
+        <svg width="10" height="10" viewBox="0 0 16 16" className="shrink-0 text-fg-3" aria-hidden>
+          <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M11 11l3.5 3.5" stroke="currentColor" strokeWidth="1.6" />
+        </svg>
+      </label>
       {open && (
         <ul
           id={listId}
           role="listbox"
-          className="absolute z-30 mt-1 max-h-72 w-full min-w-64 overflow-auto rounded-md border border-white/10 bg-ink-850 py-1 shadow-2xl shadow-black/60"
+          className="absolute z-40 mt-1 max-h-80 w-full min-w-72 overflow-auto rounded-[4px] border border-line-strong bg-panel py-1"
         >
-          {matches.length === 0 && <li className="px-3 py-2 text-xs text-slate-500">No teams match “{query}”</li>}
+          {matches.length === 0 && <li className="px-3 py-2 text-[12px] text-fg-3">No teams match “{query}”</li>}
           {matches.map((t, i) => (
             <li
               key={t.team_id}
@@ -101,18 +108,15 @@ export function TeamCombobox({
                 choose(t);
               }}
               onMouseEnter={() => setActive(i)}
-              className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-sm ${
-                i === active ? "bg-c9/10 text-slate-100" : "text-slate-300"
+              className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-[12px] ${
+                i === active ? "bg-raised text-fg" : "text-fg-2"
               }`}
             >
               <span className="flex min-w-0 items-center gap-2">
-                {t.is_cloud9 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-c9" aria-label="Cloud9" />}
-                <span className="truncate">{t.name}</span>
-                {t.team_id === value && <span className="text-c9">✓</span>}
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.is_cloud9 ? "bg-c9" : "bg-transparent"}`} aria-hidden />
+                <span className={`truncate ${t.team_id === value ? "text-c9" : ""}`}>{t.name}</span>
               </span>
-              <span className="num shrink-0 text-[10px] text-slate-500">
-                {t.valid_series} series · #{t.team_id}
-              </span>
+              <span className="num shrink-0 text-[11px] text-fg-3">{t.valid_series} ser</span>
             </li>
           ))}
         </ul>

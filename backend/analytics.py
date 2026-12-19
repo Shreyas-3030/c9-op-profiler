@@ -14,6 +14,7 @@ from dataclasses import dataclass, asdict
 from statistics import mean
 from typing import Iterable
 
+from . import minimap as MM
 from . import parser as P
 from .meta_index import CLOUD9_TEAM_IDS, MetaIndex
 
@@ -62,6 +63,11 @@ class ProfileQuery:
 def frac(n: int, d: int, label: str = "") -> dict:
     return {"n": n, "d": d, "pct": round(100.0 * n / d, 1) if d else 0.0,
             "text": f"{n}/{d}{(' ' + label) if label else ''}"}
+
+
+def _poss(name: str) -> str:
+    """English possessive: "Cloud9's", "100 Thieves'"."""
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
 
 
 def confidence(d: int) -> str:
@@ -308,10 +314,16 @@ def _economy(acc: _Acc) -> dict:
 
 
 def _point(rec: dict, pos_key: str, kind: str) -> dict | None:
+    """One plotted position. ``nx/ny`` = 0..1 inside GRID map.bounds (clamped for soft
+    outliers); ``x/y`` = raw game-world cm; ``u/v`` = official minimap image space
+    (see backend/minimap.py), or None when the map has no registered minimap."""
     pos = rec.get(pos_key) or {}
     if not P.usable(pos):
         return None
-    return {"nx": pos["nx"], "ny": pos["ny"], "x": pos["x"], "y": pos["y"], "kind": kind,
+    mm = MM.meta(rec.get("map"))
+    u, v = MM.to_uv(mm, pos["x"], pos["y"]) if mm else (None, None)
+    return {"nx": pos["nx"], "ny": pos["ny"], "x": pos["x"], "y": pos["y"],
+            "u": None if u is None else round(u, 4), "v": None if v is None else round(v, 4), "kind": kind,
             "map": rec["map"], "window": rec.get("window"), "weapon": rec.get("weapon"),
             "player_id": rec.get("player_id"), "player_name": rec.get("player_name"),
             "agent": rec.get("agent"), "side": rec.get("side"), "round": rec["round"],
@@ -399,13 +411,26 @@ def _heatmap(points: list[dict], grid: int = HEATMAP_GRID) -> list[list[int]]:
     return cells  # cells[row=y][col=x]
 
 
-def _hotspots(points: list[dict], denom_rounds: int, k: int = TOP_HOTSPOTS) -> list[dict]:
+def _hotspots(points: list[dict], denom_rounds: int, k: int = TOP_HOTSPOTS,
+              map_name: str | None = None) -> list[dict]:
     """Greedy, deterministic clustering on a ZONE_GRID lattice.
 
     Each base cell scores the number of DISTINCT rounds with a holder point in
     its 3x3 neighbourhood. The best cell (ties: most points, then lowest cell
     index) becomes a hotspot and its points are removed; repeat ``k`` times.
+
+    Frame: when ``map_name`` has an official minimap, the lattice is laid over
+    the minimap image (``frame = "minimap"``: column letter = u cell left → right,
+    row number = v cell top → bottom), so the zone label matches the grid drawn
+    on the map, and summit-style tight GRID bounds can't pile points on an edge.
+    Otherwise the lattice spans GRID map.bounds (``frame = "bounds"``: column = x,
+    row 1 = South), the legacy behaviour.
     """
+    mm = MM.meta(map_name)
+    if mm:
+        coord = lambda p: MM.to_uv(mm, p["x"], p["y"])          # noqa: E731
+    else:
+        coord = lambda p: (p["nx"], p["ny"])                    # noqa: E731
     remaining = list(points)
     out = []
     for _ in range(k):
@@ -413,7 +438,8 @@ def _hotspots(points: list[dict], denom_rounds: int, k: int = TOP_HOTSPOTS) -> l
             break
         by_cell = defaultdict(list)
         for p in remaining:
-            by_cell[(_cell(p["nx"], ZONE_GRID), _cell(p["ny"], ZONE_GRID))].append(p)
+            a, b = coord(p)
+            by_cell[(_cell(a, ZONE_GRID), _cell(b, ZONE_GRID))].append(p)
         best = None
         for i in range(ZONE_GRID):
             for j in range(ZONE_GRID):
@@ -428,12 +454,21 @@ def _hotspots(points: list[dict], denom_rounds: int, k: int = TOP_HOTSPOTS) -> l
         remaining = [p for p in remaining if id(p) not in ids]
         win = Counter(p["window"] for p in members if p["window"])
         cx, cy = mean(p["nx"] for p in members), mean(p["ny"] for p in members)
+        wx, wy = mean(p["x"] for p in members), mean(p["y"] for p in members)
+        mu, mv = MM.to_uv(mm, wx, wy) if mm else (None, None)
+        fa, fb = (mu, mv) if mm else (cx, cy)
         out.append({
-            "zone": zone_label(i, j),
+            "zone": zone_label(i, j),        # centre of the winning 3x3 neighbourhood (legacy id)
+            "cell": zone_label(_cell(fa, ZONE_GRID), _cell(fb, ZONE_GRID)),  # lattice cell under the centroid
+            "frame": "minimap" if mm else "bounds",
+            "world": {"x": round(wx, 1), "y": round(wy, 1)},
+            "minimap": {"u": round(mu, 4), "v": round(mv, 4)} if mm else None,
+            "callout": MM.nearest_callout(mm, wx, wy) if mm else None,
             "center": {"nx": round(mean(p["nx"] for p in members), 4), "ny": round(mean(p["ny"] for p in members), 4),
                        "x": round(mean(p["x"] for p in members), 1), "y": round(mean(p["y"] for p in members), 1)},
             "centroid": {"x": round(cx, 4), "y": round(cy, 4)},
             "sector": _spatial_sector(cx, cy),
+            # 3x3 lattice neighbourhood in the hotspot's own frame (nx/ny or u/v)
             "extent": {"nx0": max(0, i - 1) / ZONE_GRID, "nx1": min(ZONE_GRID, i + 2) / ZONE_GRID,
                        "ny0": max(0, j - 1) / ZONE_GRID, "ny1": min(ZONE_GRID, j + 2) / ZONE_GRID},
             "rounds": n_rounds, "points": n_pts,
@@ -480,7 +515,7 @@ def _maps(acc: _Acc) -> dict:
             "holder_points": strip(pts),
             "victim_points": strip(victims),
             "holder_death_points": strip(deaths),
-            "hotspots": _hotspots(pts, len(denom_keys)),
+            "hotspots": _hotspots(pts, len(denom_keys), map_name=mp),
         }
     return out
 
@@ -525,14 +560,15 @@ def _insights(q: ProfileQuery, team: str, sample: dict, econ: dict, windows: dic
         win = h["dominant_window"] or "all windows"
         side = SIDE_TEXT.get(max(h["sides"], key=h["sides"].get), "?") if h["sides"] else "?"
         who = max(h["players"], key=h["players"].get) if h["players"] else "the holder"
-        add("top_hotspot", f"{mp.title()} Operator zone {h['zone']}",
-            f"{team}'s Operator/Odin holder appears in zone {h['zone']} on {mp} ({side}) in "
+        spot = h["callout"]["name"] if h.get("callout") else f"zone {h['zone']}"
+        add("top_hotspot", f"{mp.title()} Operator spot: {spot}",
+            f"{_poss(team)} Operator/Odin holder appears at {spot} on {mp} ({side}) in "
             f"{h['round_share']['text']} ({h['round_share']['pct']}%), mostly {who}, peak window {win}.",
-            f"Pre-plan for {h['zone']}: smoke or flash it before crossing in the {win} window, or clear it with "
+            f"Pre-plan for {spot}: smoke or flash it before crossing in the {win} window, or clear it with "
             f"recon. Avoid dry-peeking that angle; trade it with two players.",
-            f"Your Operator returns to zone {h['zone']} on {mp} in {h['round_share']['pct']}% of rounds. "
+            f"Your Operator returns to {spot} on {mp} in {h['round_share']['pct']}% of rounds. "
             f"Rotate between at least two setups so opponents cannot pre-aim it in {win}.",
-            [h["round_share"], {"text": f"{h['points']} positions", "n": h["points"], "d": h["points"],
+            [h["round_share"], {"text": f"{h['points']} logged positions", "n": h["points"], "d": h["points"],
                                 "pct": 100.0}], h["round_share"]["d"], 1)
 
     # 2. Time-window tendency
@@ -588,7 +624,7 @@ def _insights(q: ProfileQuery, team: str, sample: dict, econ: dict, windows: dic
             add("primary_carrier", f"{top['name']} is the Operator player",
                 f"{top['name']} ({agent}) carries in {top['share']['text']} ({top['share']['pct']}%), with "
                 f"{top['op_kills']} Op kills and {top['holder_deaths']} deaths while holding.",
-                f"Locate {top['name']} early (recon or info utility). Removing them removes most of {team}'s "
+                f"Locate {top['name']} early (recon or info utility). Removing them removes most of {_poss(team)} "
                 f"Op setups.",
                 f"{top['name']} carries the Operator in {top['share']['pct']}% of rounds, so it is easy to predict. "
                 f"Prepare a second Op player.", [top["share"]], top["share"]["d"], 2)

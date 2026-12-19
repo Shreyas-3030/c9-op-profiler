@@ -1,29 +1,25 @@
 import type { ReactNode } from "react";
 import { title, topEntry } from "../lib/format";
 import type { ProfileResponse } from "../types/api";
-import { ConfidenceBadge } from "./ui";
+import { ConfidenceMark } from "./ui";
 
-function Kpi({
-  label,
-  value,
-  sub,
-  accent = "c9",
-  children,
-}: {
-  label: string;
-  value: ReactNode;
-  sub?: ReactNode;
-  accent?: "c9" | "threat" | "warn" | "neutral";
-  children?: ReactNode;
-}) {
-  const bar = { c9: "bg-c9", threat: "bg-threat", warn: "bg-warn", neutral: "bg-slate-500" }[accent];
+function Cell({ label, children, sub, className = "" }: { label: string; children: ReactNode; sub?: ReactNode; className?: string }) {
   return (
-    <div className="panel relative overflow-hidden px-4 py-3">
-      <span className={`absolute inset-y-0 left-0 w-[3px] ${bar}`} aria-hidden />
-      <div className="panel-title text-[10px]">{label}</div>
-      <div className="mt-1.5 text-2xl leading-none font-semibold text-slate-50">{value}</div>
-      {sub && <div className="mt-1.5 text-xs text-slate-400">{sub}</div>}
-      {children}
+    <div className={`hair-l flex min-w-0 flex-col justify-center gap-1 px-4 first:border-l-0 ${className}`}>
+      <span className="label text-[11px]">{label}</span>
+      <div className="flex min-w-0 items-baseline gap-2 leading-none">{children}</div>
+      {sub && <div className="truncate text-[11px] leading-none text-fg-3">{sub}</div>}
+    </div>
+  );
+}
+
+/** Two-part split bar. */
+function Split({ a, b, ca, cb }: { a: number; b: number; ca: string; cb: string }) {
+  const t = a + b;
+  return (
+    <div className="flex h-[3px] w-full gap-px" aria-hidden>
+      <div style={{ flex: t ? a : 1, background: t ? ca : "var(--color-fg-4)" }} />
+      <div style={{ flex: t ? b : 1, background: t ? cb : "var(--color-fg-4)" }} />
     </div>
   );
 }
@@ -34,125 +30,103 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
   const topAgent = top ? topEntry(top.agents)?.[0] : null;
   const ag = p.aggression.aggressive;
   const pa = p.aggression.passive;
-  const classified = ag.d;
+  const self = p.mode === "self_scout";
+  const scope =
+    [
+      p.query.map_name && title(p.query.map_name),
+      p.query.side !== "all" && title(p.query.side),
+      p.query.weapon !== "both" && title(p.query.weapon),
+      p.query.patch && `Patch ${p.query.patch}`,
+      p.query.time_window !== "all" && p.query.time_window,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "All maps · both sides · Operator + Odin";
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-      <Kpi
-        label="Operator / Odin presence"
-        value={<span className="num">{s.op_round_rate.pct.toFixed(1)}%</span>}
+    <div className="surface grid h-16 grid-cols-[minmax(200px,1.35fr)_repeat(5,minmax(0,1fr))] overflow-hidden">
+      {/* Subject */}
+      <div className="flex min-w-0 flex-col justify-center gap-1 px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${self ? "bg-warn" : "bg-threat"}`} aria-hidden />
+          <span className="truncate font-display text-[19px] leading-none font-semibold tracking-[0.02em] text-fg">
+            {p.team.name}
+          </span>
+        </div>
+        <span className="truncate text-[11px] leading-none text-fg-3">
+          <span className={self ? "text-warn/90" : "text-fg-2"}>{self ? "Self-scout" : "Opponent scout"}</span> · {scope}
+        </span>
+      </div>
+
+      <Cell
+        label="Op / Odin presence"
         sub={
-          <span className="num">
-            {s.op_rounds} / {s.total_rounds} rounds
-          </span>
+          <>
+            used in <span className="num text-fg-2">{s.usage_rounds.pct}%</span>
+            {s.pickup_only_rounds > 0 && (
+              <>
+                {" "}· <span className="num text-fg-2">{s.pickup_only_rounds}</span> {s.pickup_only_rounds === 1 ? "pickup" : "pickups"}
+              </>
+            )}
+          </>
         }
       >
-        <div className="mt-2 text-[11px] text-slate-500">
-          Used (kill/damage) in <span className="num text-slate-300">{s.usage_rounds.pct}%</span>
-          {s.pickup_only_rounds > 0 && (
-            <>
-              {" "}· <span className="num text-slate-300">{s.pickup_only_rounds}</span> mid-round pickups
-            </>
-          )}
-        </div>
-      </Kpi>
+        <span className="num text-[20px] font-medium text-fg">{s.op_round_rate.pct.toFixed(1)}%</span>
+        <span className="num text-[11px] text-fg-3">
+          {s.op_rounds}/{s.total_rounds}
+        </span>
+      </Cell>
 
-      <Kpi
-        label="Defense vs Attack"
-        value={
-          <span className="num flex items-baseline gap-2 text-xl">
-            <span className="text-c9">{s.defense_op_rate.pct.toFixed(0)}%</span>
-            <span className="text-sm text-slate-600">/</span>
-            <span className="text-threat">{s.attack_op_rate.pct.toFixed(0)}%</span>
-          </span>
-        }
-      >
-        <div className="mt-2 flex gap-[2px] overflow-hidden rounded-full" aria-hidden>
-          <div className="h-1.5 rounded-l bg-c9" style={{ flex: Math.max(s.defense_op_rounds, 0.001) }} />
-          <div className="h-1.5 rounded-r bg-threat" style={{ flex: Math.max(s.attack_op_rounds, 0.001) }} />
-        </div>
-        <div className="num mt-1.5 flex justify-between text-[11px] text-slate-500">
-          <span>DEF {s.defense_op_rate.n}/{s.defense_op_rate.d}</span>
-          <span>ATK {s.attack_op_rate.n}/{s.attack_op_rate.d}</span>
-        </div>
-      </Kpi>
+      <Cell label="Op rate · def vs atk" sub={<Split a={s.defense_op_rounds} b={s.attack_op_rounds} ca="var(--color-c9)" cb="var(--color-fg-3)" />}>
+        <span className="num text-[15px] text-fg">
+          <span className="text-c9">{s.defense_op_rate.pct.toFixed(0)}%</span>
+          <span className="mx-1.5 text-fg-4">/</span>
+          {s.attack_op_rate.pct.toFixed(0)}%
+        </span>
+      </Cell>
 
-      <Kpi
+      <Cell
         label="Top carrier"
-        accent="threat"
-        value={top ? <span className="truncate">{top.name}</span> : <span className="text-slate-600">—</span>}
         sub={
           top ? (
-            <span>
-              <span className="num text-slate-200">{top.share.pct}%</span> of loadouts ({top.share.n}/{top.share.d})
-              {topAgent && <> · {title(topAgent)}</>}
-            </span>
+            <>
+              <span className="num text-fg-2">{top.share.pct.toFixed(0)}%</span> of loadouts{topAgent && <> · {title(topAgent)}</>}
+            </>
           ) : (
             "No carrier in sample"
           )
         }
       >
-        {top && (
-          <div className="num mt-2 text-[11px] text-slate-500">
-            {top.op_kills} Op kills · {top.holder_deaths} deaths holding
-          </div>
-        )}
-      </Kpi>
+        <span className="truncate text-[15px] font-semibold text-fg">{top ? top.name : "—"}</span>
+        {top && <span className="num text-[11px] text-fg-3">{top.op_kills} Op K</span>}
+      </Cell>
 
-      <Kpi
+      <Cell
         label="Defense posture"
-        accent={ag.pct >= 50 ? "threat" : "c9"}
-        value={
-          classified ? (
-            <span className="num flex items-baseline gap-1.5 text-xl">
-              <span className="text-threat">{ag.n}</span>
-              <span className="text-sm text-slate-600">:</span>
-              <span className="text-c9">{pa.n}</span>
-            </span>
-          ) : (
-            <span className="text-slate-600">—</span>
-          )
-        }
-        sub={
-          classified ? (
-            <span>
-              <span className="text-threat-soft">Aggressive {ag.pct}%</span> ·{" "}
-              <span className="text-c9-soft">Passive {pa.pct}%</span>
-            </span>
-          ) : (
-            "No classified defense setups"
-          )
-        }
+        sub={ag.d ? <Split a={ag.n} b={pa.n} ca="var(--color-threat)" cb="var(--color-fg-3)" /> : "No classified setups"}
       >
-        {p.aggression.unclassified > 0 && (
-          <div className="num mt-2 text-[11px] text-slate-500">{p.aggression.unclassified} unclassified</div>
-        )}
-      </Kpi>
-
-      <Kpi
-        label="Sample size"
-        accent="neutral"
-        value={
-          <span className="num flex items-baseline gap-3 text-xl">
-            <span>
-              {s.total_series}
-              <span className="ml-0.5 text-[10px] text-slate-500">SER</span>
-            </span>
-            <span>
-              {s.total_games}
-              <span className="ml-0.5 text-[10px] text-slate-500">GMS</span>
-            </span>
-            <span>
-              {s.total_rounds}
-              <span className="ml-0.5 text-[10px] text-slate-500">RDS</span>
-            </span>
+        {ag.d ? (
+          <span className="num text-[15px] text-fg">
+            <span className={ag.pct >= 50 ? "text-threat" : ""}>Agg {ag.pct.toFixed(0)}%</span>
+            <span className="mx-1.5 text-fg-4">/</span>
+            Pass {pa.pct.toFixed(0)}%
           </span>
-        }
-      >
-        <div className="mt-2">
-          <ConfidenceBadge level={s.confidence} n={s.op_rounds} />
-        </div>
-      </Kpi>
+        ) : (
+          <span className="text-fg-3">—</span>
+        )}
+      </Cell>
+
+      <Cell label="Sample" sub={<ConfidenceMark level={s.confidence} n={s.op_rounds} />}>
+        <span className="num text-[15px] text-fg">
+          {s.total_series}
+          <span className="ml-0.5 text-[10px] text-fg-3">ser</span>
+          <span className="mx-1.5 text-fg-4">·</span>
+          {s.total_games}
+          <span className="ml-0.5 text-[10px] text-fg-3">maps</span>
+          <span className="mx-1.5 text-fg-4">·</span>
+          {s.total_rounds}
+          <span className="ml-0.5 text-[10px] text-fg-3">rds</span>
+        </span>
+      </Cell>
     </div>
   );
 }

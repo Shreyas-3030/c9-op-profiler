@@ -1,11 +1,11 @@
 import { WINDOWS } from "../lib/format";
 import type { TimeWindow, TimeWindowFilter, TimeWindowStats } from "../types/api";
-import { Bar, Panel } from "./ui";
+import { Bar, Section } from "./ui";
 
 const BLURB: Record<TimeWindow, string> = {
-  "0-20s": "Opening picks",
+  "0-20s": "Opening",
   "20-40s": "Map control",
-  "40s+": "Rotations, retakes, post-plant",
+  "40s+": "Late / post-plant",
 };
 
 export function TimeWindowPanel({
@@ -18,73 +18,52 @@ export function TimeWindowPanel({
   onSelect: (w: TimeWindowFilter) => void;
 }) {
   const total = windows["0-20s"].engagement_share.d;
-  const dom = total ? WINDOWS.reduce((a, b) => (windows[b].engagement_share.n > windows[a].engagement_share.n ? b : a)) : null;
+  const peak = total
+    ? WINDOWS.reduce((a, b) => (windows[b].engagement_share.n > windows[a].engagement_share.n ? b : a))
+    : null;
 
   return (
-    <Panel
-      title="Time-window breakdown"
-      subtitle={<>Operator/Odin kills + damage events by round clock · {total} total. Click a window to filter the map.</>}
+    <Section
+      title="Round clock"
+      meta={<span className="num">{total} Op kills + dmg events</span>}
       right={
-        active !== "all" && (
+        active !== "all" ? (
           <button type="button" onClick={() => onSelect("all")} className="text-[11px] text-c9 hover:underline">
-            Clear
+            Show all
           </button>
+        ) : (
+          <span className="text-[11px] text-fg-4">click to filter map</span>
         )
       }
     >
-      <div className="flex flex-col gap-2">
-        {WINDOWS.map((w) => {
+      <div className="grid grid-cols-3">
+        {WINDOWS.map((w, i) => {
           const s = windows[w];
           const on = active === w;
-          const isDom = dom === w;
           return (
             <button
               key={w}
               type="button"
               aria-pressed={on}
               onClick={() => onSelect(on ? "all" : w)}
-              className={`group rounded-lg border px-3 py-2.5 text-left transition ${
-                on
-                  ? "border-c9/70 bg-c9/10 shadow-[0_0_20px_-8px_var(--color-c9)]"
-                  : "border-white/[0.06] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]"
+              className={`relative flex flex-col gap-1.5 px-3.5 pt-2.5 pb-3 text-left transition-colors ${i > 0 ? "hair-l" : ""} ${
+                on ? "bg-raised" : "hover:bg-raised/60"
               }`}
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="flex items-baseline gap-2">
-                  <span className={`num text-sm font-semibold ${on ? "text-c9" : "text-slate-100"}`}>{w}</span>
-                  <span className="text-[11px] text-slate-500">{BLURB[w]}</span>
-                  {isDom && (
-                    <span className="rounded bg-threat/15 px-1 text-[9px] font-bold tracking-wider text-threat-soft uppercase">
-                      peak
-                    </span>
-                  )}
-                </div>
-                <span className="num text-sm text-slate-200">
-                  {s.engagement_share.pct.toFixed(1)}%
-                  <span className="ml-1.5 text-[11px] text-slate-500">({s.engagement_share.n})</span>
-                </span>
+              {on && <span className="absolute inset-x-0 top-0 h-[2px] bg-c9" aria-hidden />}
+              <div className="flex items-baseline justify-between gap-1">
+                <span className={`num text-[12px] font-medium ${on ? "text-c9" : "text-fg-2"}`}>{w.replace("-", "–")}</span>
+                <span className="truncate text-[10px] text-fg-4">{peak === w ? "peak" : BLURB[w]}</span>
               </div>
-              <div className="mt-2">
-                <Bar pct={s.engagement_share.pct} color={isDom ? "var(--color-threat)" : "var(--color-c9)"} />
-              </div>
-              <div className="num mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
-                <span>
-                  <span className="text-slate-300">{s.op_kills}</span> kills
-                </span>
-                <span>
-                  <span className="text-slate-300">{s.op_damage_events}</span> dmg
-                </span>
-                <span>
-                  <span className="text-slate-300">{s.holder_deaths}</span> holder deaths
-                </span>
-                <span title={s.rounds_with_engagement.text}>
-                  engaged in <span className="text-slate-300">{s.rounds_with_engagement.pct}%</span> of Op rounds
-                </span>
-              </div>
+              <span className="num text-[20px] leading-none font-medium text-fg">{s.engagement_share.pct.toFixed(0)}%</span>
+              <Bar pct={s.engagement_share.pct} color={on || active === "all" ? "var(--color-c9)" : "var(--color-fg-3)"} height={3} />
+              <span className="num text-[11px] text-fg-3">
+                {s.op_kills}K · {s.op_damage_events} dmg
+              </span>
             </button>
           );
         })}
       </div>
-    </Panel>
+    </Section>
   );
 }

@@ -1,103 +1,56 @@
-import type { Insight, ProfileMode } from "../types/api";
-import { ConfidenceBadge, EmptyState, Panel } from "./ui";
+import type { Confidence, Insight, ProfileMode } from "../types/api";
+import { ConfidenceMark, Section } from "./ui";
 
-export function InsightCards({ insights, mode, team }: { insights: Insight[]; mode: ProfileMode; team: string }) {
+/** Only flag an item when its own evidence is thinner than the sample confidence shown in the header. */
+const RANK: Record<Confidence, number> = { low: 0, medium: 1, high: 2 };
+
+/** Editorial tactical brief: one accent rule per item, no nested boxes, no badge spam. */
+export function TacticalBrief({
+  insights,
+  mode,
+  confidence,
+  opRounds,
+  className = "",
+}: {
+  insights: Insight[];
+  mode: ProfileMode;
+  confidence: Confidence;
+  opRounds: number;
+  className?: string;
+}) {
   const self = mode === "self_scout";
-  const accent = self ? "warn" : "threat";
-
+  const bar = self ? "bg-warn" : "bg-threat";
   return (
-    <Panel
-      title={self ? "Self-Scout Predictability Warnings" : "Cloud9 Anti-Strat Playbook"}
-      subtitle={
-        self
-          ? `Patterns opponents can read from ${team}'s Operator play. Deterministic rules; every number links to evidence.`
-          : `Counter-plans against ${team}'s Operator play. Deterministic rules; every number links to evidence.`
-      }
-      right={
-        <span
-          className={`rounded border px-2 py-0.5 text-[10px] font-bold tracking-[0.2em] uppercase ${
-            self ? "border-warn/50 text-warn" : "border-threat/50 text-threat"
-          }`}
-        >
-          {self ? "Self-scout" : "Opponent"}
-        </span>
-      }
+    <Section
+      title={self ? "Self-scout · Predictability" : "Anti-strat playbook"}
+      right={<ConfidenceMark level={confidence} n={opRounds} />}
+      className={className}
+      bodyClassName="overflow-y-auto"
     >
       {insights.length === 0 ? (
-        <EmptyState title="No rule fired for this filter">
-          The sample doesn't meet any insight threshold yet. Add more series or widen side/weapon filters.
-        </EmptyState>
+        <p className="px-3.5 py-3 text-[12px] text-fg-3">No rule fired for this filter. Add series or widen side/weapon.</p>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <ol>
           {insights.map((ins, i) => (
-            <article
-              key={ins.id}
-              className={`group relative overflow-hidden rounded-lg border bg-ink-850 p-4 transition hover:-translate-y-0.5 ${
-                accent === "warn"
-                  ? "border-warn/25 hover:border-warn/50 hover:shadow-[0_10px_30px_-15px_var(--color-warn)]"
-                  : "border-threat/25 hover:border-threat/50 hover:shadow-[0_10px_30px_-15px_var(--color-threat)]"
-              }`}
-            >
-              <span
-                className={`absolute inset-x-0 top-0 h-[2px] ${accent === "warn" ? "bg-warn" : "bg-threat"}`}
-                aria-hidden
-              />
-              <header className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-start gap-2.5">
-                  <span
-                    className={`num mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded text-[11px] font-bold ${
-                      accent === "warn" ? "bg-warn/15 text-warn" : "bg-threat/15 text-threat"
-                    }`}
-                  >
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <div>
-                    <div
-                      className={`text-[9px] font-bold tracking-[0.2em] uppercase ${
-                        accent === "warn" ? "text-warn/80" : "text-threat/80"
-                      }`}
-                    >
-                      {self ? "⚠ " : "◆ "}
-                      {ins.type}
-                    </div>
-                    <h3 className="text-sm leading-snug font-semibold text-slate-50">{ins.title}</h3>
-                  </div>
-                </div>
-                <ConfidenceBadge level={ins.confidence} />
-              </header>
-
-              <p className="mt-3 text-xs leading-relaxed text-slate-400">{ins.finding}</p>
-
-              <div
-                className={`mt-3 rounded-md border-l-2 px-3 py-2 text-[13px] leading-relaxed font-medium ${
-                  accent === "warn"
-                    ? "border-warn bg-warn/[0.06] text-warn-soft"
-                    : "border-threat bg-threat/[0.06] text-slate-100"
-                }`}
-              >
-                <span className="mr-1 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                  {self ? "Fix" : "Counter"}
-                </span>
-                {ins.recommendation}
+            <li key={ins.id} className="relative border-t border-line py-2.5 pr-3.5 pl-[22px] first:border-t-0">
+              <span className={`absolute top-3 bottom-3 left-3 w-[2px] ${bar}`} aria-hidden />
+              <div className="flex items-baseline gap-2">
+                <span className="num text-[10px] text-fg-4">{String(i + 1).padStart(2, "0")}</span>
+                <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg" title={ins.title}>
+                  {ins.title}
+                </h3>
+                {RANK[ins.confidence] < RANK[confidence] && (
+                  <span className="shrink-0 text-[10px] text-fg-4">{ins.confidence === "low" ? "low sample" : "medium sample"}</span>
+                )}
               </div>
-
-              {ins.evidence.length > 0 && (
-                <footer className="mt-3 flex flex-wrap gap-1.5">
-                  {ins.evidence.map((ev, k) => (
-                    <span
-                      key={k}
-                      className="num rounded border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-slate-400"
-                      title={`${ev.n} of ${ev.d}`}
-                    >
-                      <span className="text-slate-200">{ev.pct}%</span> · {ev.text}
-                    </span>
-                  ))}
-                </footer>
-              )}
-            </article>
+              <p className="mt-0.5 line-clamp-2 text-[12px] leading-[1.45] text-fg-3">{ins.finding}</p>
+              <p className="mt-1 text-[12px] leading-[1.45] text-fg-2">
+                <span className="font-semibold text-fg">{self ? "Adjustment:" : "Counter:"}</span> {ins.recommendation}
+              </p>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
-    </Panel>
+    </Section>
   );
 }

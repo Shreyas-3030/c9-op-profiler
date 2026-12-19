@@ -1,179 +1,194 @@
 import { useMemo, useState } from "react";
 import { ACQUISITION_COLOR, ACQUISITION_LABEL, ACQUISITION_ORDER, SIDE_LABEL, title, topEntry } from "../lib/format";
-import type { Economy, PossessionTimelineRow } from "../types/api";
-import { Bar, EmptyState, Panel } from "./ui";
+import type { Economy, Frac, PossessionTimelineRow } from "../types/api";
+import { Bar, EmptyState, Section } from "./ui";
 
-/** Categorical player palette (validated, dark surface). Assigned by carrier rank, fixed order; 6th+ folds into Other. */
+/** Categorical player palette (validated on dark surfaces), assigned by carrier rank; 6th+ fold into Other. */
 const PLAYER_COLORS = ["#0098D4", "#D98A0B", "#9B72E8", "#22B35E", "#D9579A"];
-const OTHER_COLOR = "#64748b";
+const OTHER_COLOR = "#4B5262";
 
-export function EconomyPanel({ e }: { e: Economy }) {
-  const playerColor = useMemo(() => {
+function usePlayerColors(e: Economy) {
+  return useMemo(() => {
     const map = new Map<string, string>();
     e.carriers_by_player.forEach((c, i) => map.set(c.player_id, PLAYER_COLORS[i] ?? OTHER_COLOR));
     return map;
   }, [e.carriers_by_player]);
+}
 
+export function LowerDeck({ e }: { e: Economy }) {
+  const playerColor = usePlayerColors(e);
   if (e.loadouts === 0) {
     return (
-      <Panel title="Economy & possession">
-        <EmptyState icon="$" title="No Operator/Odin loadouts in this filter">
+      <Section title="Economy & possession">
+        <EmptyState title="No Operator/Odin loadouts in this filter">
           Acquisition, carriers and possession appear once the team holds an Operator or Odin at freeze-time end.
         </EmptyState>
-      </Panel>
+      </Section>
     );
   }
-
-  const wOp = e.round_win_rate_with_op;
-  const wNo = e.round_win_rate_without_op;
-
   return (
-    <Panel
-      title="Economy & possession"
-      subtitle={
-        <>
-          <span className="num">{e.loadouts}</span> freeze-end Operator/Odin loadouts ·{" "}
-          <span className="num">
-            Operator {e.weapon_split.operator.pct}% / Odin {e.weapon_split.odin.pct}%
-          </span>
-        </>
-      }
-    >
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Acquisition */}
-        <div>
-          <h3 className="panel-title mb-2 text-[10px]">Acquisition source</h3>
-          <div className="flex h-3 gap-[2px] overflow-hidden rounded" role="img" aria-label="Acquisition source split">
-            {ACQUISITION_ORDER.map((k) =>
-              e.acquisition[k].n > 0 ? (
-                <div
-                  key={k}
-                  title={`${ACQUISITION_LABEL[k]}: ${e.acquisition[k].text} (${e.acquisition[k].pct}%)`}
-                  style={{ flex: e.acquisition[k].n, background: ACQUISITION_COLOR[k] }}
-                />
-              ) : null,
-            )}
-          </div>
-          <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-            {ACQUISITION_ORDER.map((k) => (
-              <li key={k} className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-slate-300">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: ACQUISITION_COLOR[k] }} />
-                  {ACQUISITION_LABEL[k]}
-                </span>
-                <span className="num text-slate-400">
-                  <span className="text-slate-100">{e.acquisition[k].pct.toFixed(0)}%</span> · {e.acquisition[k].n}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <WinTile label="Round win · with Op" f={wOp} accent />
-            <WinTile label="Round win · without Op" f={wNo} />
-          </div>
-        </div>
-
-        {/* Carriers by agent */}
-        <div>
-          <h3 className="panel-title mb-2 text-[10px]">Carriers by agent</h3>
-          <ul className="flex flex-col gap-2">
-            {e.carriers_by_agent.slice(0, 6).map((a) => (
-              <li key={a.agent}>
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-300">{title(a.agent)}</span>
-                  <span className="num text-slate-400">
-                    <span className="text-slate-100">{a.share.pct.toFixed(0)}%</span> · {a.rounds}
-                  </span>
-                </div>
-                <div className="mt-1">
-                  <Bar pct={a.share.pct} color="var(--color-c9)" />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <div className="flex flex-col gap-3">
+      <div className="grid gap-3 lg:grid-cols-12">
+        <EconomySection e={e} className="lg:col-span-4" />
+        <CarriersByPlayer e={e} playerColor={playerColor} className="lg:col-span-5" />
+        <CarriersByAgent e={e} className="lg:col-span-3" />
       </div>
-
-      {/* Carriers by player table */}
-      <div className="mt-6">
-        <h3 className="panel-title mb-2 text-[10px]">Carriers by player</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-white/[0.06] text-left text-[10px] tracking-wider text-slate-500 uppercase">
-                <th className="py-1.5 pr-3 font-medium">Player</th>
-                <th className="py-1.5 pr-3 font-medium">Agent</th>
-                <th className="w-[30%] py-1.5 pr-3 font-medium">Share of loadouts</th>
-                <th className="py-1.5 pr-3 text-right font-medium">Rounds</th>
-                <th className="py-1.5 pr-3 text-right font-medium">Op K</th>
-                <th className="py-1.5 pr-3 text-right font-medium">Deaths</th>
-                <th className="py-1.5 font-medium">Acquisition</th>
-              </tr>
-            </thead>
-            <tbody>
-              {e.carriers_by_player.map((c) => {
-                const ag = topEntry(c.agents);
-                return (
-                  <tr key={c.player_id} className="border-b border-white/[0.04] last:border-0">
-                    <td className="py-2 pr-3">
-                      <span className="flex items-center gap-2 font-medium text-slate-100">
-                        <span className="h-2 w-2 rounded-full" style={{ background: playerColor.get(c.player_id) }} />
-                        {c.name}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-3 text-slate-400">
-                      {ag ? title(ag[0]) : "—"}
-                      {Object.keys(c.agents).length > 1 && (
-                        <span className="text-slate-600"> +{Object.keys(c.agents).length - 1}</span>
-                      )}
-                    </td>
-                    <td className="py-2 pr-3">
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1">
-                          <Bar pct={c.share.pct} color={playerColor.get(c.player_id) ?? OTHER_COLOR} />
-                        </div>
-                        <span className="num w-11 text-right text-slate-200">{c.share.pct.toFixed(0)}%</span>
-                      </div>
-                    </td>
-                    <td className="num py-2 pr-3 text-right text-slate-300">{c.rounds}</td>
-                    <td className="num py-2 pr-3 text-right text-slate-300">{c.op_kills}</td>
-                    <td className="num py-2 pr-3 text-right text-slate-300">{c.holder_deaths}</td>
-                    <td className="py-2">
-                      <div className="flex h-2 w-24 gap-[2px] overflow-hidden rounded-sm">
-                        {ACQUISITION_ORDER.map((k) => {
-                          const n = c.acquisition[k] ?? 0;
-                          return n > 0 ? (
-                            <div
-                              key={k}
-                              title={`${ACQUISITION_LABEL[k]}: ${n}`}
-                              style={{ flex: n, background: ACQUISITION_COLOR[k] }}
-                            />
-                          ) : null;
-                        })}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
       <PossessionTimeline e={e} playerColor={playerColor} />
-    </Panel>
+    </div>
   );
 }
 
-function WinTile({ label, f, accent = false }: { label: string; f: Economy["round_win_rate_with_op"]; accent?: boolean }) {
+function WinRow({ label, f, color }: { label: string; f: Frac; color: string }) {
   return (
-    <div className={`rounded-lg border px-3 py-2 ${accent ? "border-c9/30 bg-c9/5" : "border-white/[0.06] bg-white/[0.02]"}`}>
-      <div className="text-[10px] tracking-wider text-slate-500 uppercase">{label}</div>
-      <div className="num mt-0.5 text-lg font-semibold text-slate-50">{f.d ? `${f.pct.toFixed(0)}%` : "—"}</div>
-      <div className="num text-[11px] text-slate-500">
+    <div className="grid grid-cols-[92px_1fr_44px_52px] items-center gap-3">
+      <span className="text-[12px] text-fg-2">{label}</span>
+      <Bar pct={f.d ? f.pct : 0} color={color} height={6} />
+      <span className="num text-right text-[13px] text-fg">{f.d ? `${f.pct.toFixed(0)}%` : "—"}</span>
+      <span className="num text-right text-[11px] text-fg-3">
         {f.n}/{f.d}
-      </div>
+      </span>
     </div>
+  );
+}
+
+function EconomySection({ e, className }: { e: Economy; className?: string }) {
+  const wOp = e.round_win_rate_with_op;
+  const wNo = e.round_win_rate_without_op;
+  const delta = wOp.d && wNo.d ? wOp.pct - wNo.pct : null;
+  return (
+    <Section
+      title="Economy & possession"
+      meta={
+        <span className="num">
+          {e.loadouts} loadouts · Op {e.weapon_split.operator.pct.toFixed(0)}% / Odin {e.weapon_split.odin.pct.toFixed(0)}%
+        </span>
+      }
+      className={className}
+      bodyClassName="px-3.5 py-3"
+    >
+      <div className="label mb-2 text-[11px]">Acquisition</div>
+      <div className="flex h-2 gap-px" role="img" aria-label="Acquisition source split">
+        {ACQUISITION_ORDER.map((k) =>
+          e.acquisition[k].n > 0 ? (
+            <div
+              key={k}
+              title={`${ACQUISITION_LABEL[k]}: ${e.acquisition[k].text} (${e.acquisition[k].pct}%)`}
+              style={{ flex: e.acquisition[k].n, background: ACQUISITION_COLOR[k] }}
+            />
+          ) : null,
+        )}
+      </div>
+      <ul className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-1 text-[12px]">
+        {ACQUISITION_ORDER.map((k) => (
+          <li key={k} className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 text-fg-2">
+              <span className="h-2 w-2 shrink-0 rounded-[1px]" style={{ background: ACQUISITION_COLOR[k] }} aria-hidden />
+              <span className="truncate">{ACQUISITION_LABEL[k]}</span>
+            </span>
+            <span className="num shrink-0 text-fg-3">
+              <span className="text-fg">{e.acquisition[k].pct.toFixed(0)}%</span> {e.acquisition[k].n}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="hair-t mt-3.5 pt-3">
+        <div className="mb-2 flex items-baseline justify-between">
+          <span className="label text-[11px]">Round win rate</span>
+          {delta !== null && (
+            <span className="num text-[11px] text-fg-3">
+              Δ <span className={delta >= 0 ? "text-c9" : "text-fg-2"}>{delta >= 0 ? "+" : ""}{delta.toFixed(0)} pts</span> with Op
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <WinRow label="With Op" f={wOp} color="var(--color-c9)" />
+          <WinRow label="Without Op" f={wNo} color="var(--color-fg-3)" />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+function CarriersByPlayer({ e, playerColor, className }: { e: Economy; playerColor: Map<string, string>; className?: string }) {
+  return (
+    <Section title="Carriers · player" meta={<span className="num">share of {e.loadouts} loadouts</span>} className={className}>
+      <table className="w-full text-[12px]">
+        <thead>
+          <tr className="text-left text-fg-4">
+            <th className="label py-2 pl-3.5 text-[10px] font-semibold">Player</th>
+            <th className="label py-2 text-[10px] font-semibold">Agent</th>
+            <th className="label py-2 text-[10px] font-semibold">Share</th>
+            <th className="label py-2 text-right text-[10px] font-semibold">Rds</th>
+            <th className="label py-2 text-right text-[10px] font-semibold">Op K</th>
+            <th className="label py-2 pr-3.5 text-right text-[10px] font-semibold">Deaths</th>
+          </tr>
+        </thead>
+        <tbody>
+          {e.carriers_by_player.slice(0, 7).map((c) => {
+            const ag = topEntry(c.agents);
+            const extra = Object.keys(c.agents).length - 1;
+            return (
+              <tr key={c.player_id} className="border-t border-line">
+                <td className="py-[7px] pl-3.5">
+                  <span className="flex items-center gap-2 font-medium text-fg">
+                    <span className="h-2 w-2 shrink-0 rounded-[1px]" style={{ background: playerColor.get(c.player_id) }} aria-hidden />
+                    {c.name}
+                  </span>
+                </td>
+                <td className="py-[7px] text-fg-2">
+                  {ag ? title(ag[0]) : "—"}
+                  {extra > 0 && <span className="num text-fg-4"> +{extra}</span>}
+                </td>
+                <td className="w-[30%] py-[7px] pr-3">
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <Bar pct={c.share.pct} height={3} />
+                    </div>
+                    <span className="num w-9 text-right text-fg">{c.share.pct.toFixed(0)}%</span>
+                  </div>
+                </td>
+                <td className="num py-[7px] text-right text-fg-2">{c.rounds}</td>
+                <td className="num py-[7px] text-right text-fg-2">{c.op_kills}</td>
+                <td className="num py-[7px] pr-3.5 text-right text-fg-2">{c.holder_deaths}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </Section>
+  );
+}
+
+function CarriersByAgent({ e, className }: { e: Economy; className?: string }) {
+  return (
+    <Section title="Carriers · agent" className={className}>
+      <table className="w-full text-[12px]">
+        <thead>
+          <tr className="text-left text-fg-4">
+            <th className="label py-2 pl-3.5 text-[10px] font-semibold">Agent</th>
+            <th className="label py-2 text-[10px] font-semibold">Share</th>
+            <th className="label py-2 pr-3.5 text-right text-[10px] font-semibold">Rds</th>
+          </tr>
+        </thead>
+        <tbody>
+          {e.carriers_by_agent.slice(0, 7).map((a) => (
+            <tr key={a.agent} className="border-t border-line">
+              <td className="py-[7px] pl-3.5 font-medium text-fg">{title(a.agent)}</td>
+              <td className="w-[50%] py-[7px] pr-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <Bar pct={a.share.pct} height={3} />
+                  </div>
+                  <span className="num w-9 text-right text-fg">{a.share.pct.toFixed(0)}%</span>
+                </div>
+              </td>
+              <td className="num py-[7px] pr-3.5 text-right text-fg-2">{a.rounds}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
   );
 }
 
@@ -181,82 +196,101 @@ function PossessionTimeline({ e, playerColor }: { e: Economy; playerColor: Map<s
   const [hover, setHover] = useState<PossessionTimelineRow | null>(null);
   const rows = e.possession_timeline;
   const ps = e.possession_shifts;
+  const groups = useMemo(() => {
+    const out: { key: string; label: string; rows: PossessionTimelineRow[] }[] = [];
+    for (const r of rows) {
+      const last = out[out.length - 1];
+      if (last && last.key === r.game_id) last.rows.push(r);
+      else out.push({ key: r.game_id, label: `${title(r.map)}${r.started_at ? ` · ${r.started_at.slice(5, 10).replace("-", "/")}` : r.game_number ? ` G${r.game_number}` : ""}`, rows: [r] });
+    }
+    return out;
+  }, [rows]);
   if (rows.length === 0) return null;
 
   return (
-    <div className="mt-6">
-      <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h3 className="panel-title text-[10px]">Possession timeline · primary carrier per Op round</h3>
-        <span className="num text-[11px] text-slate-500">
-          <span className="text-warn">{ps.count}</span> shifts in {ps.of} transitions
+    <Section
+      title="Possession shift timeline"
+      meta="primary carrier per Operator/Odin round, chronological"
+      right={
+        <span className="num text-[11px] text-fg-3">
+          <span className="text-fg">{ps.count}</span> shifts / {ps.of} transitions
         </span>
-      </div>
+      }
+      bodyClassName="px-3.5 pt-3 pb-2.5"
+    >
       <div className="flex flex-wrap items-end gap-y-3" onMouseLeave={() => setHover(null)}>
-        {rows.map((r, i) => {
-          const newGame = i === 0 || rows[i - 1].game_id !== r.game_id;
-          return (
-            <div key={`${r.game_id}-${r.round}-${i}`} className={`flex flex-col items-center ${newGame && i > 0 ? "ml-2.5" : "ml-[2px]"}`}>
-              {newGame ? (
-                <span className="mb-1 self-start text-[9px] whitespace-nowrap text-slate-500">
-                  {title(r.map)}
-                  {r.game_number ? ` G${r.game_number}` : ""}
-                </span>
-              ) : (
-                <span className="mb-1 text-[9px] text-transparent">.</span>
-              )}
-              <button
-                type="button"
-                onMouseEnter={() => setHover(r)}
-                onFocus={() => setHover(r)}
-                aria-label={`Round ${r.round}: ${r.player_name}`}
-                className="relative h-7 w-3 rounded-sm transition hover:scale-y-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-c9"
-                style={{
-                  background: playerColor.get(r.player_id) ?? OTHER_COLOR,
-                  opacity: hover && hover !== r ? 0.55 : 1,
-                  boxShadow: r.won ? "inset 0 -3px 0 rgb(255 255 255 / 0.65)" : undefined,
-                }}
-              >
-                {r.shift && <span className="absolute -top-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-warn" />}
-              </button>
+        {groups.map((g, gi) => (
+          <div key={g.key} className={`flex flex-col gap-1.5 ${gi > 0 ? "hair-l ml-2 pl-2" : ""}`}>
+            <span className="font-display text-[11px] font-semibold tracking-[0.07em] whitespace-nowrap text-fg-3 uppercase">
+              {g.label}
+            </span>
+            <div className="flex items-end gap-[2px]">
+              {g.rows.map((r) => {
+                const on = hover === r;
+                return (
+                  <button
+                    key={`${r.game_id}-${r.round}`}
+                    type="button"
+                    onMouseEnter={() => setHover(r)}
+                    onFocus={() => setHover(r)}
+                    aria-label={`${title(r.map)} round ${r.round}: ${r.player_name}`}
+                    className="relative flex w-[10px] flex-col items-center gap-[3px] focus:outline-none"
+                  >
+                    <span className={`h-1 w-1 rounded-full ${r.shift ? "bg-fg-2" : "bg-transparent"}`} aria-hidden />
+                    <span
+                      className="block h-6 w-full transition-opacity"
+                      style={{
+                        background: playerColor.get(r.player_id) ?? OTHER_COLOR,
+                        opacity: hover && !on ? 0.4 : 1,
+                        outline: on ? "1px solid #E6E9EF" : undefined,
+                        outlineOffset: 1,
+                      }}
+                    />
+                    <span className={`h-[2px] w-full ${r.won ? "bg-fg-2" : "bg-transparent"}`} aria-hidden />
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
-      <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="text-slate-400">
+
+      <div className="hair-t mt-3 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-2 text-[11px]">
+        <div className="min-w-0 text-fg-3">
           {hover ? (
             <span className="num">
-              <span className="text-slate-100">{title(hover.map)}</span> R{hover.round} · {SIDE_LABEL[hover.side]} ·{" "}
-              <span className="text-slate-100">{hover.player_name}</span> ({title(hover.agent)}) · {title(hover.weapon)} ·{" "}
+              <span className="text-fg">{title(hover.map)}</span> R{hover.round} · {SIDE_LABEL[hover.side]} ·{" "}
+              <span className="text-fg">{hover.player_name}</span> ({title(hover.agent)}) · {title(hover.weapon)} ·{" "}
               {hover.acquisition.replace("_", " ")} · {hover.op_kills} Op K ·{" "}
-              <span className={hover.won ? "text-emerald-300" : "text-threat-soft"}>{hover.won ? "won" : "lost"}</span>
-              {hover.shift && <span className="text-warn"> · shift ({hover.shift})</span>}
+              <span className={hover.won ? "text-fg" : "text-fg-3"}>{hover.won ? "won" : "lost"}</span>
+              {hover.shift && <span className="text-fg-2"> · shift ({hover.shift})</span>}
             </span>
           ) : (
-            <span className="text-slate-500">Hover a round for details</span>
+            <span className="text-fg-4">Hover a round for details</span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-slate-500">
+        <div className="flex flex-wrap items-center gap-3 text-fg-3">
           {e.carriers_by_player.slice(0, 5).map((c) => (
-            <span key={c.player_id} className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-sm" style={{ background: playerColor.get(c.player_id) }} />
+            <span key={c.player_id} className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-[1px]" style={{ background: playerColor.get(c.player_id) }} aria-hidden />
               {c.name}
             </span>
           ))}
           {e.carriers_by_player.length > 5 && (
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-sm" style={{ background: OTHER_COLOR }} />
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-[1px]" style={{ background: OTHER_COLOR }} aria-hidden />
               Other
             </span>
           )}
-          <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-warn" /> shift
+          <span className="text-fg-4">|</span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-1 w-1 rounded-full bg-fg-2" aria-hidden /> carrier shift
           </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-sm bg-slate-600 shadow-[inset_0_-2px_0_rgb(255_255_255/0.65)]" /> round won
+          <span className="flex items-center gap-1.5">
+            <span className="h-[2px] w-2.5 bg-fg-2" aria-hidden /> round won
           </span>
         </div>
       </div>
-    </div>
+    </Section>
   );
 }
