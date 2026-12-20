@@ -1,4 +1,4 @@
-import type { Acquisition, GridSide, TimeWindow } from "../types/api";
+import type { Acquisition, GridSide, ProfileQuery, TimeWindow } from "../types/api";
 
 export const CLOUD9_VCT_ID = "79";
 export const CLOUD9_GC_ID = "3429";
@@ -38,4 +38,19 @@ export function topEntry(rec: Record<string, number | undefined>): [string, numb
     if (v !== undefined && (!best || v > best[1])) best = [k, v];
   }
   return best;
+}
+
+/** Human-readable filter scope, shared by the KPI strip and the copied brief. */
+export function scopeLabel(q: ProfileQuery): string {
+  return (
+    [
+      q.map_name && title(q.map_name),
+      q.side !== "all" && title(q.side),
+      q.weapon !== "both" && title(q.weapon),
+      q.patch && `Patch ${q.patch}`,
+      q.time_window !== "all" && q.time_window,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "All maps · both sides · Operator + Odin"
+  );
 }

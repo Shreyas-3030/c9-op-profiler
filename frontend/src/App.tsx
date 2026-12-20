@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { LowerDeck } from "./components/EconomyPanel";
 import { TopBar } from "./components/FilterBar";
 import { HotspotTable } from "./components/HotspotTable";
@@ -8,6 +8,7 @@ import { TacticalMap } from "./components/TacticalMap";
 import { TimeWindowPanel } from "./components/TimeWindowPanel";
 import { EmptyState, Spinner } from "./components/ui";
 import { useDashboard, type Dashboard } from "./hooks/useDashboard";
+import { buildBrief } from "./lib/brief";
 import { title } from "./lib/format";
 import type { ProfileResponse } from "./types/api";
 
@@ -44,7 +45,7 @@ function LoadingNote({ since }: { since: number | null }) {
   );
 }
 
-/** Map tab + focused hotspot, shared by the hero map and the coach rail. */
+/** Map tab + focused/hovered hotspot, shared by the hero map and the coach rail. */
 function useMapFocus(p: ProfileResponse | null, filterMap: string, timeWindow: string) {
   const maps = p?.maps;
   const mapNames = useMemo(
@@ -54,8 +55,12 @@ function useMapFocus(p: ProfileResponse | null, filterMap: string, timeWindow: s
   const [tab, setTab] = useState("");
   const current = filterMap && maps?.[filterMap] ? filterMap : mapNames.includes(tab) ? tab : (mapNames[0] ?? "");
   const [focus, setFocus] = useState<number | null>(0);
-  useEffect(() => setFocus(0), [current, timeWindow, p]);
-  return { mapNames, current, setTab, focus, setFocus };
+  const [hot, setHot] = useState<number | null>(null);
+  useEffect(() => {
+    setFocus(0);
+    setHot(null);
+  }, [current, timeWindow, p]);
+  return { mapNames, current, setTab, focus, setFocus, hot, setHot };
 }
 
 export default function App() {
@@ -94,6 +99,16 @@ export default function App() {
 
 function Workspace({ d, p, mf }: { d: Dashboard; p: ProfileResponse; mf: ReturnType<typeof useMapFocus> }) {
   const zeroOp = p.sample.op_rounds === 0;
+  const { options, filters } = d;
+  const getBrief = useCallback(
+    () =>
+      buildBrief(p, {
+        map: mf.current,
+        player: options?.players.find((x) => x.player_id === filters.playerId)?.name,
+        agent: filters.agent ? title(options?.agents.find((a) => a.agent_id === filters.agent)?.name ?? filters.agent) : undefined,
+      }),
+    [p, mf.current, options, filters.playerId, filters.agent],
+  );
   return (
     <div className={`flex flex-col gap-3 transition-opacity duration-200 ${d.loading ? "opacity-60" : ""}`}>
       <KpiStrip p={p} />
@@ -117,6 +132,8 @@ function Workspace({ d, p, mf }: { d: Dashboard; p: ProfileResponse; mf: ReturnT
             locked={!!d.filters.mapName}
             focus={mf.focus}
             onFocus={mf.setFocus}
+            hot={mf.hot}
+            onHot={mf.setHot}
             timeWindow={d.filters.timeWindow}
             qc={p.qc}
             mode={p.mode}
@@ -125,12 +142,21 @@ function Workspace({ d, p, mf }: { d: Dashboard; p: ProfileResponse; mf: ReturnT
         <div className="relative min-w-0 lg:col-span-5">
           <div className="flex flex-col gap-3 lg:absolute lg:inset-0">
             <TimeWindowPanel windows={p.time_windows} active={d.filters.timeWindow} onSelect={(w) => d.update("timeWindow", w)} />
-            <HotspotTable map={mf.current} m={p.maps[mf.current]} focus={mf.focus} onFocus={mf.setFocus} mode={p.mode} />
+            <HotspotTable
+              map={mf.current}
+              m={p.maps[mf.current]}
+              focus={mf.focus}
+              onFocus={mf.setFocus}
+              hot={mf.hot}
+              onHot={mf.setHot}
+              mode={p.mode}
+            />
             <TacticalBrief
               insights={p.insights}
               mode={p.mode}
               confidence={p.sample.confidence}
               opRounds={p.sample.op_rounds}
+              getBrief={getBrief}
               className="min-h-[220px] flex-1"
             />
           </div>
@@ -158,7 +184,7 @@ function SeriesFooter({ p }: { p: ProfileResponse }) {
       <ul className="hair-t grid gap-x-6 px-3.5 py-2.5 text-[12px] md:grid-cols-2">
         {p.series.map((s) => (
           <li key={s.series_id} className="flex min-w-0 items-baseline gap-3 py-1">
-            <span className="num shrink-0 text-[11px] text-fg-4">{s.scheduled_start.slice(0, 10)}</span>
+            <span className="num shrink-0 text-[11px] text-fg-3">{s.scheduled_start.slice(0, 10)}</span>
             <span className="shrink-0 text-fg">{s.teams}</span>
             <span className="truncate text-fg-3">
               {s.event}

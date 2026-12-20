@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Dashboard, FilterState } from "../hooks/useDashboard";
+import { DEFAULT_FILTERS, type Dashboard, type FilterState } from "../hooks/useDashboard";
 import { API_BASE_URL } from "../lib/api";
 import { CLOUD9_GC_ID, CLOUD9_IDS, CLOUD9_VCT_ID, title } from "../lib/format";
 import type { SideFilter, TimeWindowFilter, WeaponFilter } from "../types/api";
@@ -92,6 +92,10 @@ function StatusDot({ d }: { d: Dashboard }) {
 export function TopBar({ d }: { d: Dashboard }) {
   const { filters: f, update, selectTeam, options, teams, quickSelect } = d;
   const isC9 = CLOUD9_IDS.has(f.teamId);
+  // Reset keeps the team, and the manual self-scout toggle has no effect on Cloud9 teams.
+  const dirty = (Object.keys(DEFAULT_FILTERS) as (keyof FilterState)[]).some(
+    (k) => k !== "teamId" && !(k === "selfScoutManual" && isC9) && f[k] !== DEFAULT_FILTERS[k],
+  );
   const presets = [
     { id: CLOUD9_VCT_ID, label: "Cloud9 VCT" },
     { id: CLOUD9_GC_ID, label: "Cloud9 GC" },
@@ -208,7 +212,12 @@ export function TopBar({ d }: { d: Dashboard }) {
             </option>
           ))}
         </Select>
-        <button type="button" onClick={d.reset} className="btn-ghost">
+        <button
+          type="button"
+          onClick={d.reset}
+          title={dirty ? "Restore default filters (keeps the selected team)" : "Filters are at their defaults"}
+          className={`btn-ghost ${dirty ? "border-c9/50 text-c9 hover:border-c9/80 hover:text-c9" : ""}`}
+        >
           Reset
         </button>
       </div>

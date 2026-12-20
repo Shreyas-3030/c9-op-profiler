@@ -1,14 +1,29 @@
 import type { ReactNode } from "react";
-import { title, topEntry } from "../lib/format";
+import { scopeLabel, title, topEntry } from "../lib/format";
 import type { ProfileResponse } from "../types/api";
-import { ConfidenceMark } from "./ui";
+import { ConfidenceMark, Hint } from "./ui";
 
-function Cell({ label, children, sub, className = "" }: { label: string; children: ReactNode; sub?: ReactNode; className?: string }) {
+function Cell({
+  label,
+  hint,
+  children,
+  sub,
+  className = "",
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+  sub?: ReactNode;
+  className?: string;
+}) {
   return (
     <div className={`hair-l flex min-w-0 flex-col justify-center gap-1 px-4 first:border-l-0 ${className}`}>
-      <span className="label text-[11px]">{label}</span>
+      <span className="label flex items-center gap-1 text-[11px]">
+        {label}
+        {hint && <Hint text={hint} label={label} />}
+      </span>
       <div className="flex min-w-0 items-baseline gap-2 leading-none">{children}</div>
-      {sub && <div className="truncate text-[11px] leading-none text-fg-3">{sub}</div>}
+      {sub && <div className="truncate text-[11px] leading-none text-fg-2">{sub}</div>}
     </div>
   );
 }
@@ -32,16 +47,7 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
   const pa = p.aggression.passive;
   const agPct = ag.d ? Math.round((100 * ag.n) / ag.d) : 0;
   const self = p.mode === "self_scout";
-  const scope =
-    [
-      p.query.map_name && title(p.query.map_name),
-      p.query.side !== "all" && title(p.query.side),
-      p.query.weapon !== "both" && title(p.query.weapon),
-      p.query.patch && `Patch ${p.query.patch}`,
-      p.query.time_window !== "all" && p.query.time_window,
-    ]
-      .filter(Boolean)
-      .join(" · ") || "All maps · both sides · Operator + Odin";
+  const scope = scopeLabel(p.query);
 
   return (
     <div className="surface grid h-16 grid-cols-[minmax(200px,1.35fr)_repeat(5,minmax(0,1fr))] overflow-hidden">
@@ -60,24 +66,28 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
 
       <Cell
         label="Op / Odin presence"
+        hint="Rounds with an Op/Odin held after the buy; “used” = it dealt a kill or damage."
         sub={
           <>
-            used in <span className="num text-fg-2">{s.usage_rounds.pct}%</span>
+            used in <span className="num text-fg">{s.usage_rounds.pct}%</span>
             {s.pickup_only_rounds > 0 && (
               <>
-                {" "}· <span className="num text-fg-2">{s.pickup_only_rounds}</span> {s.pickup_only_rounds === 1 ? "pickup" : "pickups"}
+                {" "}· <span className="num text-fg">{s.pickup_only_rounds}</span> {s.pickup_only_rounds === 1 ? "pickup" : "pickups"}
               </>
             )}
           </>
         }
       >
         <span className="num text-[20px] font-medium text-fg">{s.op_round_rate.pct.toFixed(1)}%</span>
-        <span className="num text-[11px] text-fg-3">
+        <span className="num text-[11px] text-fg-2">
           {s.op_rounds}/{s.total_rounds}
         </span>
       </Cell>
 
-      <Cell label="Op rate · def vs atk" sub={<Split a={s.defense_op_rounds} b={s.attack_op_rounds} ca="var(--color-c9)" cb="var(--color-fg-3)" />}>
+      <Cell
+        label="Op rate · def vs atk"
+        hint="Share of defense rounds (cyan) vs. attack rounds (gray) with an Op/Odin."
+        sub={<Split a={s.defense_op_rounds} b={s.attack_op_rounds} ca="var(--color-c9)" cb="var(--color-fg-3)" />}>
         <span className="num text-[15px] text-fg">
           <span className="text-c9">{s.defense_op_rate.pct.toFixed(0)}%</span>
           <span className="mx-1.5 text-fg-4">/</span>
@@ -90,7 +100,7 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
         sub={
           top ? (
             <>
-              <span className="num text-fg-2">{top.share.pct.toFixed(0)}%</span> of loadouts{topAgent && <> · {title(topAgent)}</>}
+              <span className="num text-fg">{top.share.pct.toFixed(0)}%</span> of loadouts{topAgent && <> · {title(topAgent)}</>}
             </>
           ) : (
             "No carrier in sample"
@@ -98,11 +108,12 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
         }
       >
         <span className="truncate text-[15px] font-semibold text-fg">{top ? top.name : "—"}</span>
-        {top && <span className="num text-[11px] text-fg-3">{top.op_kills} Op K</span>}
+        {top && <span className="num text-[11px] text-fg-2">{top.op_kills} Op K</span>}
       </Cell>
 
       <Cell
         label="Defense posture"
+        hint="Aggressive = early forward peeks for first contact; Passive = anchoring a site angle."
         sub={ag.d ? <Split a={ag.n} b={pa.n} ca="var(--color-threat)" cb="var(--color-fg-3)" /> : "No classified setups"}
       >
         {ag.d ? (
@@ -119,13 +130,13 @@ export function KpiStrip({ p }: { p: ProfileResponse }) {
       <Cell label="Sample" sub={<ConfidenceMark level={s.confidence} n={s.op_rounds} />}>
         <span className="num text-[15px] text-fg">
           {s.total_series}
-          <span className="ml-0.5 text-[10px] text-fg-3">ser</span>
+          <span className="ml-0.5 text-[10px] text-fg-2">ser</span>
           <span className="mx-1.5 text-fg-4">·</span>
           {s.total_games}
-          <span className="ml-0.5 text-[10px] text-fg-3">maps</span>
+          <span className="ml-0.5 text-[10px] text-fg-2">maps</span>
           <span className="mx-1.5 text-fg-4">·</span>
           {s.total_rounds}
-          <span className="ml-0.5 text-[10px] text-fg-3">rds</span>
+          <span className="ml-0.5 text-[10px] text-fg-2">rds</span>
         </span>
       </Cell>
     </div>

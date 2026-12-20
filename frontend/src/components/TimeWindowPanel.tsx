@@ -1,6 +1,6 @@
 import { WINDOWS } from "../lib/format";
 import type { TimeWindow, TimeWindowFilter, TimeWindowStats } from "../types/api";
-import { Bar, Section } from "./ui";
+import { Bar, Hint, Section } from "./ui";
 
 const BLURB: Record<TimeWindow, string> = {
   "0-20s": "Opening",
@@ -24,7 +24,15 @@ export function TimeWindowPanel({
 
   return (
     <Section
-      title="Round clock"
+      title={
+        <span className="flex items-center gap-1">
+          Round clock
+          <Hint
+            label="Round clock"
+            text="Time after barriers drop: 0–20s opening picks, 20–40s map control, 40s+ late round / post-plant."
+          />
+        </span>
+      }
       meta={<span className="num">{total} Op kills + dmg events</span>}
       right={
         active !== "all" ? (
@@ -32,7 +40,7 @@ export function TimeWindowPanel({
             Show all
           </button>
         ) : (
-          <span className="text-[11px] text-fg-4">click to filter map</span>
+          <span className="text-[11px] text-fg-3">click to filter map</span>
         )
       }
     >
@@ -53,11 +61,11 @@ export function TimeWindowPanel({
               {on && <span className="absolute inset-x-0 top-0 h-[2px] bg-c9" aria-hidden />}
               <div className="flex items-baseline justify-between gap-1">
                 <span className={`num text-[12px] font-medium ${on ? "text-c9" : "text-fg-2"}`}>{w.replace("-", "–")}</span>
-                <span className="truncate text-[10px] text-fg-4">{peak === w ? "peak" : BLURB[w]}</span>
+                <span className="truncate text-[10px] text-fg-3">{peak === w ? "peak" : BLURB[w]}</span>
               </div>
               <span className="num text-[20px] leading-none font-medium text-fg">{s.engagement_share.pct.toFixed(0)}%</span>
               <Bar pct={s.engagement_share.pct} color={on || active === "all" ? "var(--color-c9)" : "var(--color-fg-3)"} height={3} />
-              <span className="num text-[11px] text-fg-3">
+              <span className="num text-[11px] text-fg-2">
                 {s.op_kills}K · {s.op_damage_events} dmg
               </span>
             </button>

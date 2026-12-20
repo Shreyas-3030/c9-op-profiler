@@ -115,6 +115,8 @@ export function TacticalMap({
   locked,
   focus,
   onFocus,
+  hot,
+  onHot,
   timeWindow,
   qc,
   mode,
@@ -126,6 +128,9 @@ export function TacticalMap({
   locked: boolean;
   focus: number | null;
   onFocus: (i: number | null) => void;
+  /** Hotspot hovered on the map or in the Hotspots list. */
+  hot: number | null;
+  onHot: (i: number | null) => void;
   timeWindow: TimeWindowFilter;
   qc: ProfileQc;
   mode: ProfileMode;
@@ -236,7 +241,7 @@ export function TacticalMap({
                 }`}
               >
                 <span className="font-display text-[13px] font-semibold tracking-[0.06em] uppercase">{name}</span>
-                <span className={`num text-[10px] ${on ? "text-c9" : "text-fg-4"}`}>{maps[name].op_rounds}</span>
+                <span className={`num text-[10px] ${on ? "text-c9" : "text-fg-3"}`}>{maps[name].op_rounds}</span>
                 {on && <span className="absolute inset-x-0 bottom-[-1px] h-px bg-c9" aria-hidden />}
               </button>
             );
@@ -418,12 +423,16 @@ export function TacticalMap({
               {layers.pins &&
                 pins.map((pin) => {
                   const on = focus === pin.i;
+                  const lit = hot === pin.i;
+                  const r = lit ? PIN_R + 4 : PIN_R;
                   return (
                     <g
                       key={`${pin.h.zone}-${pin.i}`}
                       onClick={() => onFocus(on ? null : pin.i)}
+                      onMouseEnter={() => onHot(pin.i)}
+                      onMouseLeave={() => onHot(null)}
                       style={{ cursor: "pointer" }}
-                      opacity={focus !== null && !on ? 0.72 : 1}
+                      opacity={focus !== null && !on && !lit ? 0.72 : 1}
                     >
                       <line
                         x1={pin.x}
@@ -431,8 +440,8 @@ export function TacticalMap({
                         x2={pin.label.x < pin.x ? pin.label.x + pin.label.w : pin.label.x}
                         y2={pin.label.y + LABEL_H / 2}
                         stroke={accent}
-                        strokeOpacity={0.5}
-                        strokeWidth={1}
+                        strokeOpacity={lit ? 0.9 : 0.5}
+                        strokeWidth={lit ? 1.5 : 1}
                       />
                       <g>
                         <rect
@@ -443,7 +452,8 @@ export function TacticalMap({
                           rx={3}
                           fill="#10131A"
                           fillOpacity={0.94}
-                          stroke={on ? accent : "rgb(255 255 255 / 0.12)"}
+                          stroke={on || lit ? accent : "rgb(255 255 255 / 0.12)"}
+                          strokeWidth={lit ? 1.5 : 1}
                         />
                         <text
                           x={pin.label.x + 8}
@@ -459,12 +469,20 @@ export function TacticalMap({
                           </tspan>
                         </text>
                       </g>
-                      <circle cx={pin.x} cy={pin.y} r={PIN_R} fill={on ? accent : "#0B0D12"} stroke={accent} strokeWidth={2} />
+                      <circle
+                        cx={pin.x}
+                        cy={pin.y}
+                        r={r}
+                        fill={on ? accent : "#0B0D12"}
+                        stroke={accent}
+                        strokeWidth={lit ? 2.5 : 2}
+                        style={{ transition: "r 120ms ease-out" }}
+                      />
                       <text
                         x={pin.x}
-                        y={pin.y + 5}
+                        y={pin.y + (lit ? 6 : 5)}
                         textAnchor="middle"
-                        fontSize={14}
+                        fontSize={lit ? 17 : 14}
                         fontWeight={600}
                         fontFamily="JetBrains Mono, monospace"
                         fill={on ? "#0B0D12" : accent}
@@ -481,10 +499,10 @@ export function TacticalMap({
         </div>
 
           {/* footer strip: cursor readout + data quality | legend */}
-          <div className="hair-t flex h-8 shrink-0 items-center justify-between gap-3 px-3 text-[11px] text-fg-3">
+          <div className="hair-t flex h-8 shrink-0 items-center justify-between gap-3 px-3 text-[11px] text-fg-2">
             <div className="flex min-w-0 items-center gap-3">
               <span className="num w-44 truncate text-fg-2">
-                {cursorText ?? <span className="text-fg-4">{frame === "minimap" ? "Hover map for callout" : "Tactical grid · bounds frame"}</span>}
+                {cursorText ?? <span className="text-fg-3">{frame === "minimap" ? "Hover map for callout" : "Tactical grid · bounds frame"}</span>}
               </span>
               {(softOob > 0 || invalid > 0) && (
                 <span
@@ -515,7 +533,7 @@ export function TacticalMap({
                     {k!.label}
                   </span>
                 ))}
-                <span className="num text-fg-4">{pts.length} pts</span>
+                <span className="num text-fg-3">{pts.length} pts</span>
               </div>
             )}
           </div>
